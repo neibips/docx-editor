@@ -16,6 +16,8 @@ import { cascadeParagraphFormatting, type StyleCascadeTable } from '../layout/st
 import { styleChain } from '../layout/style-chain.ts';
 import { readNumPr } from '../layout/list-paragraph-prelude.ts';
 import { stockListAbstractId } from '../store/package/numbering-part.ts';
+import { createListCounterState } from '../layout/list-counters.ts';
+import type { ListRestartDeps } from './surface-list-restart.ts';
 
 const LEVEL_COUNT = 9;
 
@@ -163,4 +165,22 @@ export function listLevelKind(
   const resolved = resolveNumberingLevel(index, numId, level)?.level;
   if (!resolved) return null;
   return resolved.numFmt === 'bullet' ? 'bullet' : 'ordered';
+}
+
+/**
+ * The list reads that restart and continue take: fresh counters for a continued value, and
+ * whether a level numbers headings through an outline paragraph style.
+ */
+export function listRestartReads(
+  linked: () => NumberingIndex,
+  styles: () => StyleCascadeTable | undefined,
+  numberingRoot: () => OoxmlElement | null
+): Pick<ListRestartDeps, 'listCounters' | 'headingLevel'> {
+  return {
+    listCounters: () => createListCounterState(linked()),
+    headingLevel: (numId, level) => {
+      const styleId = listDefinitionReads(linked, numberingRoot).listLevelStyleOf(numId, level);
+      return styleId !== null && isOutlineStyle(styles(), styleId);
+    },
+  };
 }

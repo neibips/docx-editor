@@ -435,7 +435,7 @@ export function gateCommand(
     command.type === 'restartListNumbering'
       ? surface.restartListNumberingRefusal(command.startAt)
       : command.type === 'continueListNumbering'
-        ? surface.continueListNumberingRefusal()
+        ? surface.continueListNumberingRefusal(command.startAt)
         : null;
   if (listRefusal) {
     return { ok: false, refusal: { ok: false, code: 'unsupported', reason: listRefusal } };

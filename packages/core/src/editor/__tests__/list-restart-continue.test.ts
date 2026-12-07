@@ -9,6 +9,11 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 import { afterEach, describe, expect, test } from 'bun:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createDocxEditor, type DocxEditorInstance } from '../docx-editor.ts';
+import {
+  LIST_CONTINUE_FIRST_ITEM_REFUSAL,
+  LIST_CONTINUE_REFUSAL,
+  LIST_CONTINUE_VALUE_REFUSAL,
+} from '../surface-list-restart.ts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
@@ -27,7 +32,9 @@ const NUMBERING =
   '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>' +
   '<w:num w:numId="2"><w:abstractNumId w:val="0"/>' +
   '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>' +
-  '<w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num>';
+  '<w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num>' +
+  `<w:abstractNum w:abstractNumId="2">${level(0, 'upperRoman', '%1.')}</w:abstractNum>` +
+  '<w:num w:numId="4"><w:abstractNumId w:val="2"/></w:num>';
 
 function docx(body: string): Uint8Array {
   return zipSync({
@@ -58,10 +65,10 @@ afterEach(() => {
   for (const editor of open.splice(0)) editor.destroy();
 });
 
-function mount(bytes: Uint8Array): DocxEditorInstance {
+function mount(bytes: Uint8Array, author?: string): DocxEditorInstance {
   const container = document.createElement('div');
   document.body.append(container);
-  const editor = createDocxEditor({ container, document: bytes });
+  const editor = createDocxEditor({ container, document: bytes, ...(author ? { author } : {}) });
   open.push(editor);
   if (!editor.surface) throw new Error('surface failed to mount');
   return editor;
@@ -156,5 +163,104 @@ describe('continueListNumbering', () => {
     expect(markers(editor)).toEqual(['1.', '1.', '2.']);
     expect(editor.exec({ type: 'continueListNumbering' }).ok).toBe(true);
     expect(markers(editor)).toEqual(['1.', '2.', '3.']);
+  });
+});
+
+// "Set numbering value": continue the earlier list and advance the count to a value.
+describe('continueListNumbering with startAt', () => {
+  const twoLists = () =>
+    docx(item('a', '4') + item('b', '4') + item('gap') + item('c', '1') + item('d', '1'));
+
+  test('advances the continued list to the value, in the earlier list format', async () => {
+    const editor = mount(twoLists());
+    caretIn(editor, 3);
+    expect(editor.can({ type: 'continueListNumbering', startAt: 5 }).ok).toBe(true);
+    expect(editor.exec({ type: 'continueListNumbering', startAt: 5 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['I.', 'II.', null, 'V.', 'VI.']);
+    const xml = strFromU8(unzipSync(new Uint8Array(await editor.save()))['word/numbering.xml']!);
+    expect(xml).toMatch(
+      /<w:num w:numId="5"><w:abstractNumId w:val="2"\/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"\/>/
+    );
+    expect(markers(await reopened(editor))).toEqual(['I.', 'II.', null, 'V.', 'VI.']);
+    // One undo step restores the separate lists.
+    editor.exec({ type: 'undo' });
+    expect(markers(editor)).toEqual(['I.', 'II.', null, '1.', '2.']);
+  });
+
+  test('a value equal to the next number is a plain continue', async () => {
+    const editor = mount(twoLists());
+    caretIn(editor, 3);
+    expect(editor.exec({ type: 'continueListNumbering', startAt: 3 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['I.', 'II.', null, 'III.', 'IV.']);
+    const xml = strFromU8(unzipSync(new Uint8Array(await editor.save()))['word/numbering.xml']!);
+    expect(xml.match(/<w:num /g)?.length).toBe(4);
+  });
+
+  test('in suggesting mode, the move is a paragraph property change to review', async () => {
+    const editor = mount(twoLists(), 'Reviewer');
+    editor.surface!.setEditingMode('suggest');
+    caretIn(editor, 3);
+    expect(editor.exec({ type: 'continueListNumbering', startAt: 5 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['I.', 'II.', null, 'V.', 'VI.']);
+    const files = unzipSync(new Uint8Array(await editor.save()));
+    expect(strFromU8(files['word/document.xml']!)).toContain('<w:pPrChange w:author="Reviewer"');
+    // Rejecting every change restores the separate lists.
+    editor.surface!.setEditingMode('edit');
+    const rejected = editor.surface!.applyAutomationOps(() => [
+      { op: 'rejectAllRevisions' as const },
+    ]);
+    expect(rejected.rejected).toBe(false);
+    expect(markers(editor)).toEqual(['I.', 'II.', null, '1.', '2.']);
+  });
+
+  test('refuses a value below the next number, and a value out of range', () => {
+    const editor = mount(twoLists());
+    caretIn(editor, 3);
+    const low = editor.exec({ type: 'continueListNumbering', startAt: 2 });
+    expect(low.ok).toBe(false);
+    expect(low.ok ? null : low.reason).toBe(LIST_CONTINUE_VALUE_REFUSAL);
+    expect(editor.can({ type: 'continueListNumbering', startAt: 10000 }).ok).toBe(false);
+    expect(editor.can({ type: 'continueListNumbering', startAt: 2.5 }).ok).toBe(false);
+    expect(markers(editor)).toEqual(['I.', 'II.', null, '1.', '2.']);
+  });
+});
+
+describe('listNumberingValue', () => {
+  test('reads the value, the format, and the continued value at the caret', () => {
+    const editor = mount(
+      docx(item('plain') + item('a', '4') + item('b', '4') + item('c', '1') + item('d', '1'))
+    );
+    caretIn(editor, 0);
+    expect(editor.query({ type: 'listNumberingValue' })).toBeNull();
+    caretIn(editor, 3);
+    expect(editor.query({ type: 'listNumberingValue' })).toEqual({
+      value: 1,
+      numFmt: 'decimal',
+      continueValue: 3,
+      continueRefusal: null,
+      refusal: null,
+    });
+    caretIn(editor, 4);
+    expect(editor.query({ type: 'listNumberingValue' })).toMatchObject({
+      value: 2,
+      continueValue: null,
+      continueRefusal: LIST_CONTINUE_FIRST_ITEM_REFUSAL,
+    });
+    caretIn(editor, 1);
+    expect(editor.query({ type: 'listNumberingValue' })).toMatchObject({
+      value: 1,
+      numFmt: 'upperRoman',
+      continueRefusal: LIST_CONTINUE_REFUSAL,
+    });
+  });
+
+  test('counts a continued sub-level from the earlier list', () => {
+    const editor = mount(
+      docx(item('a', '1') + item('a1', '1', 1) + item('gap') + item('b1', '2', 1))
+    );
+    caretIn(editor, 3);
+    expect(editor.query({ type: 'listNumberingValue' })?.continueValue).toBe(2);
+    expect(editor.exec({ type: 'continueListNumbering' }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['1.', 'a.', null, 'b.']);
   });
 });

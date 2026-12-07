@@ -109,3 +109,64 @@ test('the rows appear only on a numbered list item, and act through the engine',
   await flush();
   expect(markers(editor())).toEqual(['1.', '2.', '3.', null]);
 });
+
+const dialog = () => document.querySelector<HTMLElement>('[data-docx-dialog="numberingValue"]');
+const valueInput = () =>
+  dialog()!.querySelector<HTMLInputElement>('[data-docx-field="value"] input')!;
+const modeInput = (mode: string) =>
+  dialog()!.querySelector<HTMLInputElement>(`input[type="radio"][value="${mode}"]`)!;
+const apply = () => dialog()!.querySelector<HTMLButtonElement>('[data-docx-part="apply"]')!;
+async function typeValue(text: string) {
+  valueInput().value = text;
+  valueInput().dispatchEvent(new Event('input', { bubbles: true }));
+  await flush();
+}
+
+test('Set numbering value restarts or continues the list at a typed number', async () => {
+  const { container, editor } = await mount();
+  await select(editor(), 0, 2);
+  expect(editor().exec({ type: 'toggleList', kind: 'ordered' }).ok).toBe(true);
+  await select(editor(), 2);
+  expect(editor().exec({ type: 'restartListNumbering' }).ok).toBe(true);
+  await flush();
+  expect(markers(editor())).toEqual(['1.', '2.', '1.', null]);
+
+  await openAt(container, editor(), 2);
+  expect(slots(container)).toContain('list.setNumberingValue');
+  row(container, 'list.setNumberingValue').click();
+  await flush();
+  expect(dialog()).not.toBeNull();
+  // A new list at the item's own number, which is where it already starts: OK is disabled.
+  expect(modeInput('restart').checked).toBe(true);
+  expect(valueInput().value).toBe('1');
+  expect(apply().disabled).toBe(true);
+  // Continue offers the next number of the earlier list, and refuses a lower one.
+  modeInput('continue').click();
+  await flush();
+  expect(valueInput().value).toBe('3');
+  expect(apply().disabled).toBe(false);
+  await typeValue('2');
+  expect(apply().disabled).toBe(true);
+  expect(dialog()!.querySelector('[data-docx-part="error"]')!.textContent).toBe(
+    'Enter a whole number from 3 to 9999'
+  );
+  await typeValue('6');
+  expect(dialog()!.querySelector('[data-docx-part="preview"]')!.textContent).toBe('Preview: 6');
+  apply().click();
+  await flush();
+  expect(dialog()).toBeNull();
+  expect(markers(editor())).toEqual(['1.', '2.', '6.', null]);
+  editor().exec({ type: 'undo' });
+  await flush();
+  expect(markers(editor())).toEqual(['1.', '2.', '1.', null]);
+
+  // Start new list at 4 on the second item, which has no earlier list to continue.
+  await openAt(container, editor(), 1);
+  row(container, 'list.setNumberingValue').click();
+  await flush();
+  expect(modeInput('continue').disabled).toBe(true);
+  await typeValue('4');
+  apply().click();
+  await flush();
+  expect(markers(editor())).toEqual(['1.', '4.', '1.', null]);
+});

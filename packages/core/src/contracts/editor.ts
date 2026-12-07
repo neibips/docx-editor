@@ -1116,18 +1116,17 @@ export interface EditorCommands
 
   toggleList: { kind: 'bullet' | 'ordered' };
   /**
-   * Restart the numbered list at the caret. The caret item and the later items of its list
-   * count again from `startAt`, a whole number from 0 to 9999 (default 1). The list gets a
-   * new `w:num` instance with a `w:startOverride` (ECMA-376 §17.9.26). A caret that is not in
-   * a numbered list item, or in a heading numbered through its style, is refused.
+   * Restart the list at the caret: the caret item and its later items count again from
+   * `startAt`, 0 to 9999 (default 1), with a new `w:num` and `w:startOverride` (§17.9.26).
+   * A caret outside a numbered list item, or in a heading numbered through its style, refuses.
    */
   restartListNumbering: { startAt?: number };
   /**
-   * Continue the numbered list before the caret's list. The caret must be in the first item
-   * of its list. That item and the later items of its list move to the earlier list's
-   * `w:numId` (ECMA-376 §17.9.18) and count on from its last number.
+   * Continue the list before the caret's list from its first item, with its `w:numId` (§17.9.18).
+   * `startAt` (from the next number of that list to 9999) skips to that number through a new
+   * `w:num` with a `w:startOverride` (§17.9.8, §17.9.26).
    */
-  continueListNumbering: Record<never, never>;
+  continueListNumbering: { startAt?: number };
 
   insertRow: { where: 'above' | 'below'; target?: TableRowOccurrenceTarget };
   insertColumn: { where: 'left' | 'right'; target?: TableColumnOccurrenceTarget };
@@ -1488,6 +1487,7 @@ export type EditorCommand = {
 
 import type { EditorQueries, EditorQueryResults } from './editor-queries.ts';
 export type { EditorQueries, EditorQuery, EditorQueryResults } from './editor-queries.ts';
+export type { ListNumberingValue } from './editor-queries.ts';
 
 /**
  * A read model of the current editor state, safe to hand to framework

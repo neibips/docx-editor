@@ -33,3 +33,15 @@ export {
 } from './bookmark-dialog-model.ts';
 export * from './page-numbers-dialog-model.ts';
 export type { PageNumberFormat } from '../store/store/tree-op-section-page-numbering.ts';
+/** The "Set numbering value" dialog's draft and command, shared by the React and Vue dialogs. */
+export {
+  NUMBERING_VALUE_MAX,
+  initialNumberingValueDraft,
+  numberingValueDraftForMode,
+  numberingValuePreview,
+  numberingValueRefusal,
+  readNumberingValueCommand,
+  type NumberingValueCommand,
+  type NumberingValueDraft,
+  type NumberingValueMode,
+} from './numbering-value-dialog-model.ts';

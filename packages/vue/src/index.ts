@@ -236,6 +236,7 @@ export {
   ContextMenuParagraph,
   ContextMenuRestartNumbering,
   ContextMenuContinueNumbering,
+  ContextMenuSetNumberingValue,
   ContextMenuDeleteTable,
   ContextMenuDeleteTableColumn,
   ContextMenuDeleteTableRow,
@@ -524,6 +525,13 @@ export {
   type SplitCellDialogFields,
   type UseSplitCellDialogReturn,
 } from './editor/DocxEditorSplitCell';
+export {
+  DocxEditorNumberingValueDialog,
+  useNumberingValueDialog,
+  type DocxEditorNumberingValueDialogProps,
+  type NumberingValueDialogFields,
+  type UseNumberingValueDialogReturn,
+} from './editor/DocxEditorNumberingValue';
 export {
   DocxEditorPageNumbersDialog,
   usePageNumbersDialog,

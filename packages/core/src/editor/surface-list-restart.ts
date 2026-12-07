@@ -5,12 +5,14 @@
 // the later items of its list to a NEW instance, which states a `w:lvlOverride` with a
 // `w:startOverride` (§17.9.8, §17.9.26) and so counts again from the start value. "Continue"
 // moves the caret item and the later items of its list to the list before it, so they count
-// on from that list's last number.
+// on from that list's last number. "Continue" with a value above that number advances the
+// count: the items move to a new instance over the earlier list's definition, which starts
+// at the value. "Set numbering value" is one of these two with a value.
 
 import type { TreeDocOp } from '@docx-editor.dev/core/store';
-import type { ListMarkerRecord } from '@docx-editor.dev/core/layout';
+import type { ListCounterState, ListMarkerRecord } from '@docx-editor.dev/core/layout';
 import { MAX_LIST_START } from '../store/package/numbering-restart.ts';
-import type { EditorCommand } from '@docx-editor.dev/core/contracts/editor';
+import type { EditorCommand, ListNumberingValue } from '@docx-editor.dev/core/contracts/editor';
 
 /** The start value of a restarted list when the caller gives none. */
 const DEFAULT_RESTART_AT = 1;
@@ -28,20 +30,30 @@ export const LIST_RESTART_NO_OP_REFUSAL = 'the list already starts at that value
 export const LIST_CONTINUE_REFUSAL = 'no earlier numbered list to continue';
 export const LIST_CONTINUE_FIRST_ITEM_REFUSAL =
   'only the first item of a list can continue an earlier list';
+export const LIST_CONTINUE_VALUE_REFUSAL =
+  'a continued list cannot number the item below the next number of the earlier list';
 
 /** Whether the editor supports a list command's arguments: the support table's answer. */
 export function listCommandSupport(
-  command: Extract<EditorCommand, { type: 'toggleList' | 'restartListNumbering' }>
+  command: Extract<
+    EditorCommand,
+    { type: 'toggleList' | 'restartListNumbering' | 'continueListNumbering' }
+  >
 ): { supported: true; mutating: true } | { supported: false; reason: string } {
   if (command.type === 'toggleList') {
     return command.kind === 'bullet' || command.kind === 'ordered'
       ? { supported: true, mutating: true }
       : { supported: false, reason: `list kind '${command.kind}' is not supported` };
   }
-  const startAt = command.startAt ?? DEFAULT_RESTART_AT;
-  return Number.isInteger(startAt) && startAt >= 0 && startAt <= MAX_RESTART_AT
+  const startAt =
+    command.startAt ?? (command.type === 'restartListNumbering' ? DEFAULT_RESTART_AT : 0);
+  return validStart(startAt)
     ? { supported: true, mutating: true }
     : { supported: false, reason: LIST_RESTART_VALUE_REFUSAL };
+}
+
+function validStart(startAt: number): boolean {
+  return Number.isInteger(startAt) && startAt >= 0 && startAt <= MAX_RESTART_AT;
 }
 
 export interface ListRestartDeps {
@@ -52,6 +64,8 @@ export interface ListRestartDeps {
   /** The paragraph the caret is in, or null when the selection is not one caret. */
   caretParagraphId(): string | null;
   markerOf(paragraphId: string): ListMarkerRecord | null;
+  /** Fresh list counters for the active story, or null when it has no numbering. */
+  listCounters(): ListCounterState | null;
   /** Whether the level numbers headings: it links an outline paragraph style. */
   headingLevel(numId: string, level: number): boolean;
   /**
@@ -72,8 +86,9 @@ export interface ListRestartDeps {
 export interface ListRestartMethods {
   restartListNumbering(startAt?: number): boolean;
   restartListNumberingRefusal(startAt?: number): string | null;
-  continueListNumbering(): boolean;
-  continueListNumberingRefusal(): string | null;
+  continueListNumbering(startAt?: number): boolean;
+  continueListNumberingRefusal(startAt?: number): string | null;
+  listNumberingValue(): ListNumberingValue | null;
 }
 
 /** The ordered list item at the caret, with its place in the story order. */
@@ -125,20 +140,37 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
   }
 
   function restartRefusal(order: readonly string[], startAt: number): string | null {
-    if (!Number.isInteger(startAt) || startAt < 0 || startAt > MAX_RESTART_AT) {
-      return LIST_RESTART_VALUE_REFUSAL;
-    }
+    if (!validStart(startAt)) return LIST_RESTART_VALUE_REFUSAL;
     const item = caretItem(order);
     if (!item)
       return deps.caretParagraphId() === null ? LIST_ONE_ITEM_REFUSAL : LIST_RESTART_REFUSAL;
+    if (restartIsNoOp(order, item, startAt)) return LIST_RESTART_NO_OP_REFUSAL;
+    return changeRefusal(order, item);
+  }
+
+  /** Why the numbering of the caret item cannot change at all, whatever the value. */
+  function changeRefusal(order: readonly string[], item: CaretItem): string | null {
     // A level linked to an outline style numbers headings; a restart at one heading would
     // separate it from the style that numbers the others.
     if (deps.headingLevel(item.marker.numId, item.marker.level)) {
       return LIST_RESTART_HEADING_REFUSAL;
     }
-    if (restartIsNoOp(order, item, startAt)) return LIST_RESTART_NO_OP_REFUSAL;
     // Every moved item must take the write, or the gate would admit a restart that fails.
     return deps.opsRefusal(moveOps(order, item, item.marker.numId));
+  }
+
+  /**
+   * The number the caret item takes when it joins the list `numId`: the story's counters
+   * up to the item, as layout counts them, then one more item of `numId` at the item's level.
+   */
+  function continuedValue(order: readonly string[], item: CaretItem, numId: string) {
+    const counters = deps.listCounters();
+    if (!counters) return null;
+    for (let at = 0; at < item.index; at += 1) {
+      const marker = deps.markerOf(order[at]!);
+      if (marker) counters.advance(marker.numId, marker.level);
+    }
+    return counters.advance(numId, item.marker.level)?.counters[item.marker.level] ?? null;
   }
 
   /** Whether the restart changes nothing: the first item of its list, already at `startAt`. */
@@ -146,9 +178,15 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
     return item.marker.ordinal === startAt && !hasEarlierItem(order, item.index, item.marker.numId);
   }
 
-  function continueTarget(
-    order: readonly string[]
-  ): { item: CaretItem; target: ListMarkerRecord } | string {
+  interface ContinuePlan {
+    readonly item: CaretItem;
+    readonly target: ListMarkerRecord;
+    /** The number a plain continue gives the item. */
+    readonly next: number;
+  }
+
+  function continueTarget(order: readonly string[], startAt?: number): ContinuePlan | string {
+    if (startAt !== undefined && !validStart(startAt)) return LIST_RESTART_VALUE_REFUSAL;
     const item = caretItem(order);
     if (!item)
       return deps.caretParagraphId() === null ? LIST_ONE_ITEM_REFUSAL : LIST_RESTART_REFUSAL;
@@ -161,7 +199,10 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
     }
     const target = earlierList(order, item);
     if (!target) return LIST_CONTINUE_REFUSAL;
-    return deps.opsRefusal(moveOps(order, item, target.numId)) ?? { item, target };
+    const next = continuedValue(order, item, target.numId);
+    if (next === null) return LIST_CONTINUE_REFUSAL;
+    if (startAt !== undefined && startAt < next) return LIST_CONTINUE_VALUE_REFUSAL;
+    return deps.opsRefusal(moveOps(order, item, target.numId)) ?? { item, target, next };
   }
 
   return {
@@ -189,20 +230,46 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
       return deps.commitOps(moveOps(order, item, numId));
     },
 
-    continueListNumberingRefusal() {
-      const found = continueTarget(deps.order());
+    continueListNumberingRefusal(startAt) {
+      const found = continueTarget(deps.order(), startAt);
       return typeof found === 'string' ? found : null;
     },
 
-    continueListNumbering() {
+    continueListNumbering(startAt) {
       deps.completeLayout();
       const order = deps.order();
-      const found = continueTarget(order);
+      const found = continueTarget(order, startAt);
       if (typeof found === 'string') {
         deps.publishRefusal?.(found);
         return false;
       }
-      return deps.commitOps(moveOps(order, found.item, found.target.numId));
+      const { item, target, next } = found;
+      if (startAt === undefined || startAt === next) {
+        return deps.commitOps(moveOps(order, item, target.numId));
+      }
+      // Advance: a new instance over the earlier list's definition, which shares its counter
+      // and starts the item's level at `startAt` (§17.9.8, §17.9.26). The items take the
+      // earlier list's formatting and skip the numbers between.
+      const numId = deps.ensureRestartedListInstance(target.numId, item.marker.level, startAt);
+      if (numId === null) {
+        deps.publishRefusal?.(LIST_RESTART_REFUSAL);
+        return false;
+      }
+      return deps.commitOps(moveOps(order, item, numId));
+    },
+
+    listNumberingValue() {
+      const order = deps.order();
+      const item = caretItem(order);
+      if (!item || item.marker.ordinal === undefined) return null;
+      const found = continueTarget(order);
+      return {
+        value: item.marker.ordinal,
+        numFmt: item.marker.numFmt,
+        continueValue: typeof found === 'string' ? null : found.next,
+        continueRefusal: typeof found === 'string' ? found : null,
+        refusal: changeRefusal(order, item),
+      };
     },
   };
 }

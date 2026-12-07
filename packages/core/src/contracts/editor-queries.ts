@@ -24,6 +24,8 @@ export interface EditorQueries
   selectedText: Record<never, never>;
   watermark: Record<never, never>;
   splitCellConfig: Record<never, never>;
+  /** The numbering of the numbered list item at the caret, for a "Set numbering value" dialog. */
+  listNumberingValue: Record<never, never>;
   contentControlAt: { filter?: ContentControlFilter };
   isInsideToc: { pos: number };
   trackedChanges: Record<never, never>;
@@ -53,8 +55,27 @@ export interface EditorQueryResults
   selectedText: string;
   watermark: Watermark | null;
   splitCellConfig: { maxRows: number; maxCols: number } | null;
+  /** Null when the caret is not in one numbered list item. */
+  listNumberingValue: ListNumberingValue | null;
   contentControlAt: ContentControlSummary | null;
   isInsideToc: boolean;
   trackedChanges: readonly Revision[];
   bookmarks: readonly BookmarkSummary[];
+}
+
+/**
+ * The numbering of the list item at the caret, which a "Set numbering value" dialog reads. The
+ * `restartListNumbering` and `continueListNumbering` commands set the value. @public
+ */
+export interface ListNumberingValue {
+  /** The number of the item at the caret. */
+  readonly value: number;
+  /** The `w:numFmt` of the item's level (ST_NumberFormat, §17.18.59), such as `decimal`. */
+  readonly numFmt: string;
+  /** The number the item takes when it continues the earlier list, or null when it cannot. */
+  readonly continueValue: number | null;
+  /** Why the item cannot continue an earlier list, or null when {@link continueValue} is set. */
+  readonly continueRefusal: string | null;
+  /** Why the item's numbering cannot change at all, or null: a heading level, a lock, a mode. */
+  readonly refusal: string | null;
 }

@@ -132,6 +132,9 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
       const marker = deps.markerOf(order[at]!);
       // A bullet sub-list between the two lists is not the list to continue.
       if (!marker || marker.numId === item.marker.numId || marker.numFmt === 'bullet') continue;
+      // A heading numbered through its style counts on the outline's counter: a list that
+      // joined it would take the headings' numbers and shift every later heading.
+      if (deps.headingLevel(marker.numId, marker.level)) continue;
       return marker;
     }
     return null;

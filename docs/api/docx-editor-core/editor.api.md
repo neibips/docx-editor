@@ -3785,7 +3785,6 @@ export const NUMBERING_VALUE_MAX = 9999;
 
 // @public
 export interface NumberingValueDraft {
-    // (undocumented)
     readonly mode: NumberingValueMode;
     readonly value: string;
 }

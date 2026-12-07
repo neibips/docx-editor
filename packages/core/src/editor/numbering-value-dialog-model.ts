@@ -19,6 +19,7 @@ export type NumberingValueMode = 'restart' | 'continue';
 
 /** The draft of a "Set numbering value" dialog, as typed. @public */
 export interface NumberingValueDraft {
+  /** Start a new list at the value, or continue the earlier list and advance it to the value. */
   readonly mode: NumberingValueMode;
   /** The number, as typed. */
   readonly value: string;

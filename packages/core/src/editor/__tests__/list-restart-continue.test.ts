@@ -20,6 +20,7 @@ const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
 const NUMREL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
+const STYLESREL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
 
 const level = (ilvl: number, format: string, text: string) =>
   `<w:lvl w:ilvl="${ilvl}"><w:start w:val="1"/><w:numFmt w:val="${format}"/>` +
@@ -36,20 +37,25 @@ const NUMBERING =
   `<w:abstractNum w:abstractNumId="2">${level(0, 'upperRoman', '%1.')}</w:abstractNum>` +
   '<w:num w:numId="4"><w:abstractNumId w:val="2"/></w:num>';
 
-function docx(body: string): Uint8Array {
+function docx(body: string, extraNumbering = '', styles = ''): Uint8Array {
   return zipSync({
     '[Content_Types].xml': strToU8(
       `<Types xmlns="${CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
-        '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>'
+        '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'
     ),
     '_rels/.rels': strToU8(
       `<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${OD}" Target="word/document.xml"/></Relationships>`
     ),
     'word/_rels/document.xml.rels': strToU8(
-      `<Relationships xmlns="${REL}"><Relationship Id="rId9" Type="${NUMREL}" Target="numbering.xml"/></Relationships>`
+      `<Relationships xmlns="${REL}"><Relationship Id="rId9" Type="${NUMREL}" Target="numbering.xml"/>` +
+        `<Relationship Id="rId8" Type="${STYLESREL}" Target="styles.xml"/></Relationships>`
     ),
-    'word/numbering.xml': strToU8(`<w:numbering xmlns:w="${W}">${NUMBERING}</w:numbering>`),
+    'word/numbering.xml': strToU8(
+      `<w:numbering xmlns:w="${W}">${NUMBERING}${extraNumbering}</w:numbering>`
+    ),
+    'word/styles.xml': strToU8(`<w:styles xmlns:w="${W}">${styles}</w:styles>`),
     'word/document.xml': strToU8(
       `<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`
     ),
@@ -283,5 +289,57 @@ describe('an advanced continue in a multi-level list', () => {
       '<w:num w:numId="5"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="1"><w:startOverride w:val="5"/></w:lvlOverride></w:num>'
     );
     expect(markers(await reopened(editor))).toEqual(['1.', '2.', 'a.', null, 'e.']);
+  });
+});
+
+describe('a list that replaces a level with its own start', () => {
+  // `w:num` 6 replaces level 0 of the roman definition, with its own `w:start` (§17.9.8).
+  const replaced =
+    '<w:num w:numId="6"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0">' +
+    '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1)"/>' +
+    '<w:lvlJc w:val="left"/></w:lvl></w:lvlOverride></w:num>';
+  const lists = () =>
+    docx(item('a', '6') + item('b', '6') + item('gap') + item('c', '1') + item('d', '1'), replaced);
+
+  test('an advanced continue draws the value, not the copied start', () => {
+    const editor = mount(lists());
+    expect(markers(editor)).toEqual(['I)', 'II)', null, '1.', '2.']);
+    caretIn(editor, 3);
+    expect(editor.exec({ type: 'continueListNumbering', startAt: 9 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['I)', 'II)', null, 'IX)', 'X)']);
+  });
+
+  test('a restart at a value draws the value', () => {
+    const editor = mount(lists());
+    caretIn(editor, 1);
+    expect(editor.exec({ type: 'restartListNumbering', startAt: 7 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['I)', 'VII)', null, '1.', '2.']);
+  });
+});
+
+describe('a heading numbered through its style', () => {
+  const headingNumbering =
+    '<w:abstractNum w:abstractNumId="3"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
+    '<w:numFmt w:val="decimal"/><w:pStyle w:val="Heading1"/><w:lvlText w:val="%1"/>' +
+    '<w:lvlJc w:val="left"/></w:lvl></w:abstractNum>' +
+    '<w:num w:numId="6"><w:abstractNumId w:val="3"/></w:num>';
+  const headingStyle =
+    '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>' +
+    '<w:pPr><w:numPr><w:numId w:val="6"/></w:numPr><w:outlineLvl w:val="0"/></w:pPr></w:style>';
+  const heading = (text: string) =>
+    `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+
+  test('is not a list that a continue joins', () => {
+    const editor = mount(
+      docx(
+        heading('One') + heading('Two') + item('c', '1') + item('d', '1'),
+        headingNumbering,
+        headingStyle
+      )
+    );
+    expect(markers(editor)).toEqual(['1', '2', '1.', '2.']);
+    caretIn(editor, 2);
+    expect(editor.can({ type: 'continueListNumbering' }).ok).toBe(false);
+    expect(editor.query({ type: 'listNumberingValue' })?.continueValue ?? null).toBeNull();
   });
 });

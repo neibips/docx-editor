@@ -21,6 +21,24 @@ import {
 export const MAX_LIST_START = 9999;
 
 /** A level's `w:start`, or null when it states none (§17.9.25). */
+/** `level` with its `w:start` value set to `start`; unchanged when it has none or `start` is undefined. */
+function withLevelStart(level: OoxmlElement, start: number | undefined): OoxmlElement {
+  if (start === undefined || childrenNamed(level, 'start').length === 0) return level;
+  return {
+    ...level,
+    children: level.children.map((child) =>
+      child.kind !== 'textValue' && child.localName === 'start'
+        ? {
+            ...child,
+            attributes: child.attributes.map((item) =>
+              item.localName === 'val' ? { ...item, value: String(start) } : item
+            ),
+          }
+        : child
+    ),
+  } as OoxmlElement;
+}
+
 function levelStart(level: OoxmlElement): number | null {
   const start = childrenNamed(level, 'start')[0];
   const raw = (start && attribute(start, 'val')) ?? '';
@@ -125,8 +143,13 @@ export function ensureRestartedListInstance(
     ...authored[0],
     children: authored[0].children.map((child) => {
       if (child.kind === 'textValue' || child.localName !== 'lvlOverride') return child;
-      const format = formats.get(Number(attribute(child, 'ilvl')));
-      return format ? { ...child, children: [...child.children, format] } : child;
+      const ilvl = Number(attribute(child, 'ilvl'));
+      const format = formats.get(ilvl);
+      if (!format) return child;
+      // A replacement level's own `w:start` outranks the `w:startOverride` beside it, so the
+      // copy states the same start: otherwise the copied value would hide `startAt`.
+      const stated = child.children.length > 0 ? starts.get(ilvl) : undefined;
+      return { ...child, children: [...child.children, withLevelStart(format, stated)] };
     }),
   } as OoxmlNode;
   const inserted = insertChildren(

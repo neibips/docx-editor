@@ -49,7 +49,8 @@ export function numberingValueDraftForMode(
   return { mode, value: String(value) };
 }
 
-type NumberingValueEditorCommand = Extract<
+/** The commands the dialog's OK runs: a restart, or a continue that can advance. @public */
+export type NumberingValueEditorCommand = Extract<
   EditorCommand,
   { type: 'restartListNumbering' | 'continueListNumbering' }
 >;

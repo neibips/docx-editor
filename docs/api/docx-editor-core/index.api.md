@@ -2612,7 +2612,9 @@ export interface EditorCommands extends EditorCommandShape<DocEdits>, EditorHead
         target: TableRightEdgeResizeTarget;
     };
     compareDocuments: CompareDocumentsRequest;
-    continueListNumbering: Record<never, never>;
+    continueListNumbering: {
+        startAt?: number;
+    };
     copy: Record<never, never>;
     cut: Record<never, never>;
     decreaseFontSize: Record<never, never>;
@@ -3096,6 +3098,7 @@ export interface EditorQueries extends DocQueries, EditorChartQueries, EditorEmb
     isInsideToc: {
         pos: number;
     };
+    listNumberingValue: Record<never, never>;
     // (undocumented)
     selectedText: Record<never, never>;
     // (undocumented)
@@ -3129,6 +3132,7 @@ export interface EditorQueryResults extends DocQueryResults, EditorChartQueryRes
     hyperlinkAt: HyperlinkInfo | null;
     // (undocumented)
     isInsideToc: boolean;
+    listNumberingValue: ListNumberingValue | null;
     // (undocumented)
     selectedText: string;
     // (undocumented)
@@ -4101,6 +4105,18 @@ export function isChromePrintShortcut(event: KeyboardEvent): boolean;
 
 // @public
 export function isFontResolver(value: unknown): value is MarkedFontResolver;
+
+// @public
+export interface ListNumberingValue {
+    readonly continueRefusal: string | null;
+    readonly continueValue: number | null;
+    readonly markerPrefix: string;
+    readonly markerSuffix: string;
+    readonly numFmt: string;
+    readonly paragraphId: string;
+    readonly refusal: string | null;
+    readonly value: number;
+}
 
 // @public
 export function loadFonts(request: LoadFontsRequest): Promise<LoadFontsResult>;

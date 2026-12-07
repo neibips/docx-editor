@@ -132,9 +132,12 @@ describe('restartListNumbering', () => {
     caretIn(editor, 2);
     expect(editor.can({ type: 'restartListNumbering' }).ok).toBe(false);
     expect(editor.can({ type: 'restartListNumbering', startAt: 3 }).ok).toBe(true);
+    const noOp = editor.can({ type: 'restartListNumbering' });
+    expect(noOp.ok ? null : noOp.code).toBe('unsupported');
     const bad = editor.exec({ type: 'restartListNumbering', startAt: 1.5 });
-    expect(bad.ok).toBe(false);
-    expect(editor.exec({ type: 'restartListNumbering', startAt: 10000 }).ok).toBe(false);
+    expect(bad.ok ? null : bad.code).toBe('invalidArgs');
+    const high = editor.exec({ type: 'restartListNumbering', startAt: 10000 });
+    expect(high.ok ? null : high.code).toBe('invalidArgs');
     expect(markers(editor)).toEqual([null, '•', '1.']);
   });
 });

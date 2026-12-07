@@ -51,7 +51,10 @@ export interface NumberingValueDialogFields {
 export interface UseNumberingValueDialogReturn extends UseDialogReturn<NumberingValueDialogFields> {
   /** The numbering of the item at the caret, or null when the caret is not in one. */
   readonly numbering: ListNumberingValue | null;
-  /** The typed value in the format of the item's level, or null while it is not a number. */
+  /**
+   * The typed value as the item draws it after OK, or null while it is not a number or a
+   * continue's format is not known.
+   */
   readonly preview: string | null;
 }
 

@@ -45,9 +45,9 @@ export type CompareDocumentsResult =
        */
       readonly bytes: Uint8Array;
       /**
-       * Tracked change items recorded in the body, headers, footers, notes, and document
-       * defaults. A replaced word counts as two items, a deletion and an insertion; the review
-       * pane can show them as one replacement.
+       * Tracked change items recorded in the body, headers, footers, notes, and default
+       * paragraph style. A replaced word counts as two items, a deletion and an insertion; the
+       * review pane can show them as one replacement.
        */
       readonly revisionCount: number;
       /**

@@ -136,10 +136,11 @@ test('Set numbering value restarts or continues the list at a typed number', asy
   row(container, 'list.setNumberingValue').click();
   await flush();
   expect(dialog()).not.toBeNull();
-  // A new list at the item's own number, which is where it already starts: OK is disabled.
+  // A new list at the item's own number, which is where it already starts: OK only closes.
   expect(modeInput('restart').checked).toBe(true);
   expect(valueInput().value).toBe('1');
-  expect(apply().disabled).toBe(true);
+  expect(apply().disabled).toBe(false);
+  expect(dialog()!.querySelector('[data-docx-part="error"]')!.textContent).toBe('');
   // Continue offers the next number of the earlier list, and refuses a lower one.
   modeInput('continue').click();
   await flush();
@@ -151,7 +152,7 @@ test('Set numbering value restarts or continues the list at a typed number', asy
     'Enter a whole number from 3 to 9999'
   );
   await typeValue('6');
-  expect(dialog()!.querySelector('[data-docx-part="preview"]')!.textContent).toBe('Preview: 6');
+  expect(dialog()!.querySelector('[data-docx-part="preview"]')!.textContent).toBe('Preview: 6.');
   apply().click();
   await flush();
   expect(dialog()).toBeNull();
@@ -169,4 +170,19 @@ test('Set numbering value restarts or continues the list at a typed number', asy
   apply().click();
   await flush();
   expect(markers(editor())).toEqual(['1.', '4.', '1.', null]);
+});
+
+test('the dialog closes when an edit takes the caret off the item', async () => {
+  const { container, editor } = await mount();
+  await select(editor(), 0, 2);
+  expect(editor().exec({ type: 'toggleList', kind: 'ordered' }).ok).toBe(true);
+  await openAt(container, editor(), 1);
+  row(container, 'list.setNumberingValue').click();
+  await flush();
+  expect(dialog()).not.toBeNull();
+  // A remote edit or a host call moves the caret to another item: OK must not act there.
+  await select(editor(), 2);
+  await flush();
+  expect(dialog()).toBeNull();
+  expect(markers(editor())).toEqual(['1.', '2.', '3.', null]);
 });

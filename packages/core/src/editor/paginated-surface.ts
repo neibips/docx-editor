@@ -1430,9 +1430,9 @@ export function mountPaginatedSurface(
       styleCascade,
       () => session.numberingRoot()
     ),
-    ensureRestartedListInstance: (numId, level, startAt) =>
+    ensureRestartedListInstance: (numId, level, startAt, onlyLevel) =>
       runWithTransactionActor(collaborationSession?.identity.actorId, () =>
-        session.ensureRestartedListInstance(numId, level, startAt)
+        session.ensureRestartedListInstance(numId, level, startAt, onlyLevel)
       ),
     // The checks a commit makes, without writing: the mode rules, then each op's structural
     // and content-lock validation against the open story.

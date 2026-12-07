@@ -55,12 +55,16 @@ function countingDefinition(root: OoxmlElement, abstract: OoxmlElement): OoxmlEl
  * the level formatting the old instance overrides (`w:lvl` in its `w:lvlOverride`), so the
  * markers keep their format. A delegating definition (`w:numStyleLink`, §17.9.21) counts by
  * the definition its numbering style names.
+ *
+ * With `onlyLevel`, only level `level` states a `w:startOverride`. The other levels count on
+ * from the shared definition, so the instance continues the list and skips to `startAt`.
  */
 export function ensureRestartedListInstance(
   pkg: OoxmlPackage,
   numId: string,
   level: number,
-  startAt: number
+  startAt: number,
+  onlyLevel = false
 ): EnsuredListDefinition | null {
   if (!Number.isInteger(level) || level < 0 || level >= LEVEL_COUNT) return null;
   if (!Number.isInteger(startAt) || startAt < 0 || startAt > MAX_LIST_START) return null;
@@ -99,11 +103,14 @@ export function ensureRestartedListInstance(
     starts.set(ilvl, levelStart(format) ?? starts.get(ilvl) ?? 1);
   }
   starts.set(level, startAt);
-  const overrides = [...starts]
-    .sort(([left], [right]) => left - right)
-    .map(
-      ([ilvl, start]) =>
-        `<w:lvlOverride w:ilvl="${ilvl}"><w:startOverride w:val="${start}"/></w:lvlOverride>`
+  // A level that only keeps its formatting states no `w:startOverride` (§17.9.26).
+  const stated = onlyLevel ? new Set([level, ...formats.keys()]) : new Set(starts.keys());
+  const overrides = [...stated]
+    .sort((left, right) => left - right)
+    .map((ilvl) =>
+      onlyLevel && ilvl !== level
+        ? `<w:lvlOverride w:ilvl="${ilvl}"/>`
+        : `<w:lvlOverride w:ilvl="${ilvl}"><w:startOverride w:val="${starts.get(ilvl) ?? 1}"/></w:lvlOverride>`
     )
     .join('');
   const chosen = String(nextFreeId(nums, 'numId'));

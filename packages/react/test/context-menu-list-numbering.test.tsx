@@ -146,10 +146,11 @@ test('Set numbering value restarts or continues the list at a typed number', () 
     fireEvent.click(row(view, 'list.setNumberingValue'));
   });
   expect(dialog()).not.toBeNull();
-  // A new list at the item's own number, which is where it already starts: OK is disabled.
+  // A new list at the item's own number, which is where it already starts: OK only closes.
   expect(modeInput('restart').checked).toBe(true);
   expect(valueInput().value).toBe('1');
-  expect(apply().disabled).toBe(true);
+  expect(apply().disabled).toBe(false);
+  expect(dialog()!.querySelector('[data-docx-part="error"]')!.textContent).toBe('');
   // Continue offers the next number of the earlier list, and refuses a lower one.
   act(() => {
     fireEvent.click(modeInput('continue'));
@@ -166,7 +167,7 @@ test('Set numbering value restarts or continues the list at a typed number', () 
   act(() => {
     fireEvent.change(valueInput(), { target: { value: '6' } });
   });
-  expect(dialog()!.querySelector('[data-docx-part="preview"]')!.textContent).toBe('Preview: 6');
+  expect(dialog()!.querySelector('[data-docx-part="preview"]')!.textContent).toBe('Preview: 6.');
   act(() => {
     fireEvent.click(apply());
   });
@@ -190,4 +191,24 @@ test('Set numbering value restarts or continues the list at a typed number', () 
     fireEvent.click(apply());
   });
   expect(markers(editor())).toEqual(['1.', '4.', '1.', null]);
+});
+
+test('the dialog closes when an edit takes the caret off the item', async () => {
+  const { view, editor } = mount();
+  select(editor(), 0, 2);
+  act(() => {
+    expect(editor().exec({ type: 'toggleList', kind: 'ordered' }).ok).toBe(true);
+  });
+  openAt(view, editor(), 1);
+  act(() => {
+    fireEvent.click(row(view, 'list.setNumberingValue'));
+  });
+  expect(dialog()).not.toBeNull();
+  // A remote edit or a host call moves the caret to another item: OK must not act there.
+  select(editor(), 2);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(dialog()).toBeNull();
+  expect(markers(editor())).toEqual(['1.', '2.', '3.', null]);
 });

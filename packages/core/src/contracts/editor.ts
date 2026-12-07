@@ -1123,8 +1123,8 @@ export interface EditorCommands
   restartListNumbering: { startAt?: number };
   /**
    * Continue the list before the caret's list from its first item, with its `w:numId` (§17.9.18).
-   * `startAt` (from the next number of that list to 9999) skips to that number through a new
-   * `w:num` with a `w:startOverride` (§17.9.8, §17.9.26).
+   * `startAt`, from the next number of that list (a plain continue) to 9999, skips to that
+   * number with a new `w:num` that overrides the item level's start (§17.9.8, §17.9.26).
    */
   continueListNumbering: { startAt?: number };
 

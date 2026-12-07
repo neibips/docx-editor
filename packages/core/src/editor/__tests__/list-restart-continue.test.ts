@@ -233,7 +233,10 @@ describe('listNumberingValue', () => {
     caretIn(editor, 0);
     expect(editor.query({ type: 'listNumberingValue' })).toBeNull();
     caretIn(editor, 3);
-    expect(editor.query({ type: 'listNumberingValue' })).toEqual({
+    expect(editor.query({ type: 'listNumberingValue' })).toMatchObject({
+      paragraphId: editor.surface!.session.paragraphIds()[3],
+      markerPrefix: '',
+      markerSuffix: '.',
       value: 1,
       numFmt: 'decimal',
       continueValue: 3,
@@ -262,5 +265,23 @@ describe('listNumberingValue', () => {
     expect(editor.query({ type: 'listNumberingValue' })?.continueValue).toBe(2);
     expect(editor.exec({ type: 'continueListNumbering' }).ok).toBe(true);
     expect(markers(editor)).toEqual(['1.', 'a.', null, 'b.']);
+  });
+});
+
+describe('an advanced continue in a multi-level list', () => {
+  test('overrides the start of the item level only, so the higher level counts on', async () => {
+    const editor = mount(
+      docx(item('a', '1') + item('b', '1') + item('b1', '1', 1) + item('gap') + item('c1', '2', 1))
+    );
+    expect(markers(editor)).toEqual(['1.', '2.', 'a.', null, 'b.']);
+    caretIn(editor, 4);
+    expect(editor.query({ type: 'listNumberingValue' })?.continueValue).toBe(2);
+    expect(editor.exec({ type: 'continueListNumbering', startAt: 5 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['1.', '2.', 'a.', null, 'e.']);
+    const xml = strFromU8(unzipSync(new Uint8Array(await editor.save()))['word/numbering.xml']!);
+    expect(xml).toContain(
+      '<w:num w:numId="5"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="1"><w:startOverride w:val="5"/></w:lvlOverride></w:num>'
+    );
+    expect(markers(await reopened(editor))).toEqual(['1.', '2.', 'a.', null, 'e.']);
   });
 });

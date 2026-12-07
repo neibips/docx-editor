@@ -6,9 +6,13 @@
 // from previous list" runs `continueListNumbering`: the items join the earlier list
 // (`w:numId`, §17.9.18), and a value above the next number of that list advances the count.
 
-import type { EditorCommand, ListNumberingValue } from '../contracts/editor.ts';
+import type { CanResult, EditorCommand, ListNumberingValue } from '../contracts/editor.ts';
 import { formatNumFmt } from '@docx-editor.dev/core/layout';
-import { LIST_RESTART_REFUSAL, MAX_RESTART_AT } from './surface-list-restart.ts';
+import {
+  LIST_RESTART_NO_OP_REFUSAL,
+  LIST_RESTART_REFUSAL,
+  MAX_RESTART_AT,
+} from './surface-list-restart.ts';
 
 /** How a "Set numbering value" dialog sets the value. @public */
 export type NumberingValueMode = 'restart' | 'continue';
@@ -24,8 +28,8 @@ export interface NumberingValueDraft {
 export const NUMBERING_VALUE_MAX = MAX_RESTART_AT;
 
 /**
- * The draft a dialog opens with: a new list at the item's own number. The OK of a first
- * item that already starts at that number stays disabled with the engine's reason.
+ * The draft a dialog opens with: a new list at the item's own number. On the first item of
+ * a list, that changes nothing, and OK closes the dialog.
  * @public
  */
 export function initialNumberingValueDraft(read: ListNumberingValue): NumberingValueDraft {
@@ -45,46 +49,78 @@ export function numberingValueDraftForMode(
   return { mode, value: String(value) };
 }
 
-/** The typed draft read as a command, or the lowest value it takes while the value is bad. */
-export interface NumberingValueCommand {
-  /** The command to ask the engine about, or null while the typed value is not a number. */
-  readonly command: Extract<
-    EditorCommand,
-    { type: 'restartListNumbering' | 'continueListNumbering' }
-  > | null;
-  /** The range the value must be in, set while {@link command} is null. */
-  readonly range: { readonly min: number; readonly max: number } | null;
-}
+type NumberingValueEditorCommand = Extract<
+  EditorCommand,
+  { type: 'restartListNumbering' | 'continueListNumbering' }
+>;
 
-/** Read the typed draft of a "Set numbering value" dialog as its command. @public */
-export function readNumberingValueCommand(
-  read: ListNumberingValue,
-  draft: NumberingValueDraft
-): NumberingValueCommand {
-  const min = draft.mode === 'continue' ? (read.continueValue ?? 0) : 0;
-  const typed = draft.value.trim();
-  const value = /^\d{1,4}$/.test(typed) ? Number(typed) : null;
-  if (value === null || value < min || value > NUMBERING_VALUE_MAX) {
-    return { command: null, range: { min, max: NUMBERING_VALUE_MAX } };
-  }
-  return {
-    command:
-      draft.mode === 'continue'
-        ? { type: 'continueListNumbering', startAt: value }
-        : { type: 'restartListNumbering', startAt: value },
-    range: null,
-  };
+/** What OK does for a typed draft, and why it cannot. @public */
+export interface NumberingValueOutcome {
+  /** The command OK runs, or null when OK only closes: the value is already the item's own. */
+  readonly command: NumberingValueEditorCommand | null;
+  /** Whether OK is enabled. */
+  readonly enabled: boolean;
+  /** The range the typed value must be in, set while the value is not in it. */
+  readonly range: { readonly min: number; readonly max: number } | null;
+  /** The engine's sentence for a refused value, which `localizeDisabledReason` translates. */
+  readonly refusal: string | null;
 }
 
 /**
- * The typed value in the format of the item's level, such as `V` for 5 in upper Roman
- * numerals (ST_NumberFormat, §17.18.59), or null while the value is not a number.
+ * What OK does for the typed draft of a "Set numbering value" dialog. `can` is the editor's
+ * `can`. A new list at the number where the list already starts changes nothing, so OK only
+ * closes the dialog.
+ * @public
+ */
+export function numberingValueOutcome(
+  read: ListNumberingValue | null,
+  draft: NumberingValueDraft,
+  can: (command: NumberingValueEditorCommand) => CanResult
+): NumberingValueOutcome {
+  if (!read) {
+    return { command: null, enabled: false, range: null, refusal: LIST_RESTART_REFUSAL };
+  }
+  const continues = draft.mode === 'continue';
+  // A list that already counts past the largest value continues as it is.
+  if (continues && read.continueValue !== null && read.continueValue > NUMBERING_VALUE_MAX) {
+    return judged({ type: 'continueListNumbering' }, can);
+  }
+  const min = continues ? (read.continueValue ?? 0) : 0;
+  const typed = draft.value.trim();
+  const value = /^\d{1,4}$/.test(typed) ? Number(typed) : null;
+  if (value === null || value < min || value > NUMBERING_VALUE_MAX) {
+    const range = { min, max: NUMBERING_VALUE_MAX };
+    return { command: null, enabled: false, range, refusal: null };
+  }
+  return judged(
+    continues
+      ? { type: 'continueListNumbering', startAt: value }
+      : { type: 'restartListNumbering', startAt: value },
+    can
+  );
+}
+
+function judged(
+  command: NumberingValueEditorCommand,
+  can: (command: NumberingValueEditorCommand) => CanResult
+): NumberingValueOutcome {
+  const verdict = can(command);
+  if (verdict.ok) return { command, enabled: true, range: null, refusal: null };
+  if (verdict.reason === LIST_RESTART_NO_OP_REFUSAL) {
+    return { command: null, enabled: true, range: null, refusal: null };
+  }
+  return { command: null, enabled: false, range: null, refusal: verdict.reason ?? null };
+}
+
+/**
+ * The item's marker at the typed value, in the format of its level, such as `V.` for 5 in
+ * upper Roman numerals (ST_NumberFormat, §17.18.59), or null while the value is not a number.
  * @public
  */
 export function numberingValuePreview(read: ListNumberingValue, value: string): string | null {
   const typed = value.trim();
   if (!/^\d{1,4}$/.test(typed)) return null;
-  return formatNumFmt(read.numFmt, Number(typed));
+  return read.markerPrefix + formatNumFmt(read.numFmt, Number(typed)) + read.markerSuffix;
 }
 
 /**

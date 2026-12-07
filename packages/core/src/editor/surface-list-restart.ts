@@ -10,7 +10,8 @@
 // at the value. "Set numbering value" is one of these two with a value.
 
 import type { TreeDocOp } from '@docx-editor.dev/core/store';
-import type { ListCounterState, ListMarkerRecord } from '@docx-editor.dev/core/layout';
+import type { ListMarkerRecord } from '@docx-editor.dev/core/layout';
+import { formatNumFmt } from '@docx-editor.dev/core/layout';
 import { MAX_LIST_START } from '../store/package/numbering-restart.ts';
 import type { EditorCommand, ListNumberingValue } from '@docx-editor.dev/core/contracts/editor';
 
@@ -64,15 +65,24 @@ export interface ListRestartDeps {
   /** The paragraph the caret is in, or null when the selection is not one caret. */
   caretParagraphId(): string | null;
   markerOf(paragraphId: string): ListMarkerRecord | null;
-  /** Fresh list counters for the active story, or null when it has no numbering. */
-  listCounters(): ListCounterState | null;
+  /**
+   * The definition a level of `numId` counts on (its `w:abstractNum`, §17.9.1) and the value
+   * the level starts from, or null when the level does not resolve.
+   */
+  levelCount(numId: string, level: number): { definition: string; start: number } | null;
   /** Whether the level numbers headings: it links an outline paragraph style. */
   headingLevel(numId: string, level: number): boolean;
   /**
    * A new instance over the definition of `numId` that restarts `level` at `startAt`. It
-   * lands on the package at once and stays after undo, as a new list definition does.
+   * lands on the package at once and stays after undo, as a new list definition does. With
+   * `onlyLevel`, the other levels count on from the shared definition.
    */
-  ensureRestartedListInstance(numId: string, level: number, startAt: number): string | null;
+  ensureRestartedListInstance(
+    numId: string,
+    level: number,
+    startAt: number,
+    onlyLevel?: boolean
+  ): string | null;
   /**
    * Why the write would refuse these ops now, or null: a mode or table-of-contents sentence,
    * or {@link LIST_ITEM_LOCKED_REFUSAL} when an op names an item a lock keeps.
@@ -144,33 +154,43 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
     const item = caretItem(order);
     if (!item)
       return deps.caretParagraphId() === null ? LIST_ONE_ITEM_REFUSAL : LIST_RESTART_REFUSAL;
-    if (restartIsNoOp(order, item, startAt)) return LIST_RESTART_NO_OP_REFUSAL;
-    return changeRefusal(order, item);
-  }
-
-  /** Why the numbering of the caret item cannot change at all, whatever the value. */
-  function changeRefusal(order: readonly string[], item: CaretItem): string | null {
     // A level linked to an outline style numbers headings; a restart at one heading would
     // separate it from the style that numbers the others.
     if (deps.headingLevel(item.marker.numId, item.marker.level)) {
       return LIST_RESTART_HEADING_REFUSAL;
     }
+    if (restartIsNoOp(order, item, startAt)) return LIST_RESTART_NO_OP_REFUSAL;
     // Every moved item must take the write, or the gate would admit a restart that fails.
     return deps.opsRefusal(moveOps(order, item, item.marker.numId));
   }
 
+  /** Why the numbering of the caret item cannot change at all, whatever the value. */
+  function changeRefusal(order: readonly string[], item: CaretItem): string | null {
+    if (deps.headingLevel(item.marker.numId, item.marker.level)) {
+      return LIST_RESTART_HEADING_REFUSAL;
+    }
+    return deps.opsRefusal(moveOps(order, item, item.marker.numId));
+  }
+
   /**
-   * The number the caret item takes when it joins the list `numId`: the story's counters
-   * up to the item, as layout counts them, then one more item of `numId` at the item's level.
+   * The number the caret item takes when it joins the list `numId`, read off the numbers
+   * layout drew. Every instance over one definition counts on one counter, so the nearest
+   * earlier item of that definition decides: one at the item's level counts on from its
+   * number, and one at a higher level restarts the item's level at its start value.
    */
   function continuedValue(order: readonly string[], item: CaretItem, numId: string) {
-    const counters = deps.listCounters();
-    if (!counters) return null;
-    for (let at = 0; at < item.index; at += 1) {
+    const level = item.marker.level;
+    const own = deps.levelCount(numId, level);
+    if (!own) return null;
+    for (let at = item.index - 1; at >= 0; at -= 1) {
       const marker = deps.markerOf(order[at]!);
-      if (marker) counters.advance(marker.numId, marker.level);
+      if (!marker || deps.levelCount(marker.numId, marker.level)?.definition !== own.definition) {
+        continue;
+      }
+      if (marker.level < level) return own.start;
+      if (marker.level === level && marker.ordinal !== undefined) return marker.ordinal + 1;
     }
-    return counters.advance(numId, item.marker.level)?.counters[item.marker.level] ?? null;
+    return own.start;
   }
 
   /** Whether the restart changes nothing: the first item of its list, already at `startAt`. */
@@ -250,7 +270,12 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
       // Advance: a new instance over the earlier list's definition, which shares its counter
       // and starts the item's level at `startAt` (§17.9.8, §17.9.26). The items take the
       // earlier list's formatting and skip the numbers between.
-      const numId = deps.ensureRestartedListInstance(target.numId, item.marker.level, startAt);
+      const numId = deps.ensureRestartedListInstance(
+        target.numId,
+        item.marker.level,
+        startAt,
+        true
+      );
       if (numId === null) {
         deps.publishRefusal?.(LIST_RESTART_REFUSAL);
         return false;
@@ -263,9 +288,15 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
       const item = caretItem(order);
       if (!item || item.marker.ordinal === undefined) return null;
       const found = continueTarget(order);
+      // The marker around its own number, so a preview draws "3.7." for "3.6." at 7.
+      const own = formatNumFmt(item.marker.numFmt, item.marker.ordinal);
+      const at = own === '' ? -1 : item.marker.text.lastIndexOf(own);
       return {
+        paragraphId: item.paragraphId,
         value: item.marker.ordinal,
         numFmt: item.marker.numFmt,
+        markerPrefix: at === -1 ? '' : item.marker.text.slice(0, at),
+        markerSuffix: at === -1 ? '' : item.marker.text.slice(at + own.length),
         continueValue: typeof found === 'string' ? null : found.next,
         continueRefusal: typeof found === 'string' ? found : null,
         refusal: changeRefusal(order, item),

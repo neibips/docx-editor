@@ -40,8 +40,8 @@ export {
   numberingValueDraftForMode,
   numberingValuePreview,
   numberingValueRefusal,
-  readNumberingValueCommand,
-  type NumberingValueCommand,
+  numberingValueOutcome,
+  type NumberingValueOutcome,
   type NumberingValueDraft,
   type NumberingValueMode,
 } from './numbering-value-dialog-model.ts';

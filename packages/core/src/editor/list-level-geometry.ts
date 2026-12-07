@@ -16,7 +16,6 @@ import { cascadeParagraphFormatting, type StyleCascadeTable } from '../layout/st
 import { styleChain } from '../layout/style-chain.ts';
 import { readNumPr } from '../layout/list-paragraph-prelude.ts';
 import { stockListAbstractId } from '../store/package/numbering-part.ts';
-import { createListCounterState } from '../layout/list-counters.ts';
 import type { ListRestartDeps } from './surface-list-restart.ts';
 
 const LEVEL_COUNT = 9;
@@ -168,16 +167,23 @@ export function listLevelKind(
 }
 
 /**
- * The list reads that restart and continue take: fresh counters for a continued value, and
- * whether a level numbers headings through an outline paragraph style.
+ * The list reads that restart and continue take: the definition and start value of a level,
+ * and whether a level numbers headings through an outline paragraph style.
  */
 export function listRestartReads(
   linked: () => NumberingIndex,
   styles: () => StyleCascadeTable | undefined,
   numberingRoot: () => OoxmlElement | null
-): Pick<ListRestartDeps, 'listCounters' | 'headingLevel'> {
+): Pick<ListRestartDeps, 'levelCount' | 'headingLevel'> {
   return {
-    listCounters: () => createListCounterState(linked()),
+    levelCount: (numId, level) => {
+      const resolved = resolveNumberingLevel(linked(), numId, level);
+      if (!resolved) return null;
+      // A replacing `w:lvl` states its own start, which wins over the `w:startOverride`.
+      const override = linked().nums.get(numId)?.overrides.get(level);
+      const start = override?.level?.start ?? resolved.startOverride ?? resolved.level.start;
+      return { definition: resolved.abstractNumId, start };
+    },
     headingLevel: (numId, level) => {
       const styleId = listDefinitionReads(linked, numberingRoot).listLevelStyleOf(numId, level);
       return styleId !== null && isOutlineStyle(styles(), styleId);

@@ -262,7 +262,7 @@
     },
     "editor/DocxEditorNumberingValue": {
       "propsAddedInReact": ["mode", "value"],
-      "propsAddedInVue": ["children", "className", "name", "preset", "style"],
+      "propsAddedInVue": ["children", "className", "name", "preset", "props", "style"],
       "emitsAddedInReact": [],
       "emitsAddedInVue": []
     },

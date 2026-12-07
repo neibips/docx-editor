@@ -68,10 +68,16 @@ export interface EditorQueryResults
  * `restartListNumbering` and `continueListNumbering` commands set the value. @public
  */
 export interface ListNumberingValue {
+  /** The paragraph of the item. A dialog closes when the caret item is another one. */
+  readonly paragraphId: string;
   /** The number of the item at the caret. */
   readonly value: number;
   /** The `w:numFmt` of the item's level (ST_NumberFormat, §17.18.59), such as `decimal`. */
   readonly numFmt: string;
+  /** The marker text before the item's own number, such as `3.` in `3.6.`. */
+  readonly markerPrefix: string;
+  /** The marker text after the item's own number, such as `.` in `3.6.`. */
+  readonly markerSuffix: string;
   /** The number the item takes when it continues the earlier list, or null when it cannot. */
   readonly continueValue: number | null;
   /** Why the item cannot continue an earlier list, or null when {@link continueValue} is set. */

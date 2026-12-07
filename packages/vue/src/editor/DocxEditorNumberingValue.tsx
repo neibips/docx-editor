@@ -11,8 +11,7 @@ import {
   isHTMLElementNode,
   numberingValueDraftForMode,
   numberingValuePreview,
-  numberingValueRefusal,
-  readNumberingValueCommand,
+  numberingValueOutcome,
   NUMBERING_VALUE_MAX,
   type NumberingValueMode,
 } from '@docx-editor.dev/core/editor';
@@ -25,6 +24,7 @@ import {
   h,
   ref,
   useId,
+  watch,
   type ComputedRef,
   type CSSProperties,
   type PropType,
@@ -51,7 +51,7 @@ export interface NumberingValueDialogFields {
 /** Set numbering value dialog draft and actions. `apply` is OK. @public */
 export interface UseNumberingValueDialogReturn extends UseDialogReturn<NumberingValueDialogFields> {
   /** The numbering of the item at the caret, or null when the caret is not in one. */
-  readonly numbering: ListNumberingValue | null;
+  readonly numbering: ComputedRef<ListNumberingValue | null>;
   /** The typed value in the format of the item's level, or null while it is not a number. */
   readonly preview: ComputedRef<string | null>;
 }
@@ -89,53 +89,57 @@ const OpenNumberingValueDialog = defineComponent({
     const { t } = useTranslation();
     const editor = useDocxEditor();
     const currentGeneration = useDialogGeneration(() => props.open, props.onClose);
-    // Read once per opening: the dialog is modal, so the item under the caret stays put.
-    const numbering = editor.value?.query({ type: 'listNumberingValue' }) ?? null;
-    const initial = numbering
-      ? initialNumberingValueDraft(numbering)
+    // Asked again on every editor change: a peer's edit can move the item or the earlier list.
+    const snapshot = useEditorState((state) => state);
+    const opened = editor.value?.query({ type: 'listNumberingValue' }) ?? null;
+    const live = computed(() => {
+      void snapshot.value;
+      return editor.value?.query({ type: 'listNumberingValue' }) ?? null;
+    });
+    // A peer's edit that takes the caret off the item closes the dialog: OK must not set the
+    // number of another item.
+    const moved = computed(() => opened !== null && live.value?.paragraphId !== opened.paragraphId);
+    watch(moved, (value) => {
+      if (value) props.onClose();
+    });
+    const numbering = computed(() => (moved.value ? null : live.value));
+    const initial = opened
+      ? initialNumberingValueDraft(opened)
       : { mode: 'restart' as const, value: '' };
     const mode = ref<NumberingValueMode>(initial.mode);
     const value = ref(initial.value);
     const refusal = ref<string | null>(null);
-    const titleId = useId();
     const valueId = useId();
     const messageId = useId();
     const continueHintId = useId();
-    // Asked again on every editor change, so a peer's edit that makes the value impossible
-    // greys OK out instead of leaving a press that is refused.
-    const snapshot = useEditorState((state) => state);
+    const groupName = useId();
 
-    const read = computed(() =>
-      numbering
-        ? readNumberingValueCommand(numbering, { mode: mode.value, value: value.value })
-        : null
+    const outcome = computed(() =>
+      numberingValueOutcome(numbering.value, { mode: mode.value, value: value.value }, (command) =>
+        editor.value ? editor.value.can(command) : { ok: false, code: 'unsupported', reason: '' }
+      )
     );
-    const verdict = computed(() => {
-      void snapshot.value;
-      const command = read.value?.command;
-      return editor.value && command ? editor.value.can(command) : null;
-    });
-    const canApply = computed(() => verdict.value?.ok === true);
+    const canApply = computed(() => outcome.value.enabled);
     const message = computed(() => {
       if (refusal.value) return refusal.value;
-      if (!numbering) return localizeDisabledReason(numberingValueRefusal(null), t);
-      const range = read.value?.range;
+      const range = outcome.value.range;
       if (range) return t('dialogs.numberingValue.range', range);
-      const current = verdict.value;
-      return current && !current.ok ? localizeDisabledReason(current.reason ?? null, t) : null;
+      return localizeDisabledReason(outcome.value.refusal, t);
     });
-    const continueReason = numbering?.continueRefusal
-      ? localizeDisabledReason(numbering.continueRefusal, t)
-      : null;
+    const continueReason = computed(() =>
+      numbering.value?.continueRefusal
+        ? localizeDisabledReason(numbering.value.continueRefusal, t)
+        : null
+    );
     const preview = computed(() =>
-      numbering ? numberingValuePreview(numbering, value.value) : null
+      numbering.value ? numberingValuePreview(numbering.value, value.value) : null
     );
 
     const handleApply = () => {
-      const command = read.value?.command;
       const current = editor.value;
-      if (!canApply.value || !command || !current) return;
-      if (!currentGeneration()) {
+      if (!canApply.value || !current) return;
+      const command = outcome.value.command;
+      if (!currentGeneration() || !command) {
         props.onClose();
         return;
       }
@@ -146,8 +150,8 @@ const OpenNumberingValueDialog = defineComponent({
 
     const setValue: UseNumberingValueDialogReturn['setValue'] = (field, next) => {
       if (field === 'mode') {
-        const draft = numbering
-          ? numberingValueDraftForMode(numbering, next as NumberingValueMode)
+        const draft = numbering.value
+          ? numberingValueDraftForMode(numbering.value, next as NumberingValueMode)
           : { mode: next as NumberingValueMode, value: value.value };
         mode.value = draft.mode;
         value.value = draft.value;
@@ -176,11 +180,11 @@ const OpenNumberingValueDialog = defineComponent({
       <label class="docx-dialog__checkbox-row">
         <input
           type="radio"
-          name={titleId}
+          name={groupName}
           value={option}
           checked={mode.value === option}
           disabled={disabled}
-          {...(option === 'continue' && continueReason
+          {...(option === 'continue' && continueReason.value
             ? { 'aria-describedby': continueHintId }
             : {})}
           onChange={() => setValue('mode', option)}
@@ -194,7 +198,7 @@ const OpenNumberingValueDialog = defineComponent({
       const defaults = (
         <Fragment>
           <div data-docx-part="header" class="docx-dialog__header">
-            <span id={titleId} data-docx-part="title" class="docx-dialog__title">
+            <span data-docx-part="title" class="docx-dialog__title">
               {t('dialogs.numberingValue.title')}
             </span>
           </div>
@@ -202,19 +206,18 @@ const OpenNumberingValueDialog = defineComponent({
             <fieldset
               data-docx-part="field"
               data-docx-field="mode"
-              aria-labelledby={titleId}
               class="docx-dialog__fieldset"
-              disabled={!numbering}
+              disabled={!numbering.value}
             >
               {modeOption('restart', 'dialogs.numberingValue.startNewList', false)}
               {modeOption(
                 'continue',
                 'dialogs.numberingValue.continueList',
-                numbering?.continueValue == null
+                numbering.value?.continueValue == null
               )}
-              {continueReason ? (
+              {continueReason.value ? (
                 <p id={continueHintId} data-docx-part="hint" class="docx-dialog__hint">
-                  {continueReason}
+                  {continueReason.value}
                 </p>
               ) : null}
             </fieldset>
@@ -227,12 +230,14 @@ const OpenNumberingValueDialog = defineComponent({
                 type="number"
                 inputmode="numeric"
                 class="docx-dialog__input"
-                min={mode.value === 'continue' ? (numbering?.continueValue ?? 0) : 0}
+                min={mode.value === 'continue' ? (numbering.value?.continueValue ?? 0) : 0}
                 max={NUMBERING_VALUE_MAX}
                 step={1}
                 value={value.value}
-                disabled={!numbering}
-                aria-invalid={read.value?.range ? true : undefined}
+                disabled={!numbering.value}
+                aria-invalid={outcome.value.range ? true : undefined}
+                // The value is what the dialog asks for, so it takes the focus.
+                data-docx-autofocus=""
                 aria-describedby={messageId}
                 onInput={(event: Event) =>
                   setValue('value', (event.target as HTMLInputElement).value)

@@ -28,6 +28,7 @@ import { classifySelectionEdit } from './docx-editor-selection-edits.ts';
 import { NOT_A_TEXT_SELECTION, textSelectionOf } from './docx-editor-text-selection.ts';
 export { textSelectionOf, type TextSelectionInput } from './docx-editor-text-selection.ts';
 export { normalizeSource, unloadableSourceReason } from './docx-editor-document-source.ts';
+export { deepFreezeValue } from './deep-freeze-value.ts';
 
 const TABLE_REGIONS: ReadonlySet<string> = new Set(['table', 'row', 'column', 'cell']);
 
@@ -36,19 +37,6 @@ function mutatingUnlessRefused(refusal: string | null | undefined): CommandSuppo
   return refusal
     ? { supported: false, code: 'invalidArgs', reason: refusal }
     : { supported: true, mutating: true };
-}
-
-/** Recursively freeze plain objects and arrays (idempotent). */
-export function deepFreezeValue<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value;
-  if (Object.isFrozen(value)) return value;
-  if (Array.isArray(value)) {
-    for (const item of value) deepFreezeValue(item);
-    return Object.freeze(value);
-  }
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) deepFreezeValue(record[key]);
-  return Object.freeze(value);
 }
 
 /**

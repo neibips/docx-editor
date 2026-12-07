@@ -1,0 +1,14 @@
+{
+  "impact": "no-impact",
+  "fields": [],
+  "before": "The tree op effect types, the editor snapshot contract, the content control chrome, the list restart op check, and other internal helpers were declared in larger files.",
+  "after": "The same code moved to sibling modules, and the larger files re-export each moved public name.",
+  "reason": "A refactor with no behavior change. Operations, shared state, and saved packages stay the same.",
+  "tests": [
+    "packages/core/src/editor/__tests__/list-restart-continue.test.ts",
+    "packages/core/src/editor/__tests__/list-restart-styles.test.ts",
+    "packages/core/src/editor/__tests__/content-control-surface.test.ts"
+  ],
+  "changeset": "core-line-caps-extract",
+  "migration": null
+}

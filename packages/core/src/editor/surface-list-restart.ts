@@ -7,9 +7,12 @@
 // moves the caret item and the later items of its list to the list before it, so they count
 // on from that list's last number.
 
-import type { TreeDocOp } from '@docx-editor.dev/core/store';
+import { validateTreeOp, type StoryScope, type TreeDocOp } from '@docx-editor.dev/core/store';
+import type { TreeDocxSessionView } from '@docx-editor.dev/core/binding';
+import type { ContentLockPolicy } from '../store/package/ooxml-edit.ts';
 import type { ListMarkerRecord } from '@docx-editor.dev/core/layout';
 import { MAX_LIST_START } from '../store/package/numbering-restart.ts';
+import { readStoryPart } from './surface-scope.ts';
 import type { EditorCommand } from '@docx-editor.dev/core/contracts/editor';
 
 /** The start value of a restarted list when the caller gives none. */
@@ -42,6 +45,27 @@ export function listCommandSupport(
   return Number.isInteger(startAt) && startAt >= 0 && startAt <= MAX_RESTART_AT
     ? { supported: true, mutating: true }
     : { supported: false, reason: LIST_RESTART_VALUE_REFUSAL };
+}
+
+/**
+ * The checks a commit makes, without writing: the mode rules, then each op's structural and
+ * content-lock validation against the open story. {@link ListRestartDeps.opsRefusal} over a
+ * session.
+ */
+export function listOpsRefusal(
+  session: TreeDocxSessionView,
+  scope: StoryScope,
+  ops: readonly TreeDocOp[],
+  modeRefusal: string | null,
+  contentLockPolicy: ContentLockPolicy | undefined
+): string | null {
+  if (modeRefusal) return modeRefusal;
+  const part = readStoryPart(session, scope) ?? session.part();
+  const lockOptions = contentLockPolicy ? { contentLockPolicy } : {};
+  for (const op of ops) {
+    if (validateTreeOp(part, op, lockOptions)) return LIST_ITEM_LOCKED_REFUSAL;
+  }
+  return null;
 }
 
 export interface ListRestartDeps {

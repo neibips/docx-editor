@@ -418,6 +418,12 @@
       }
     },
     {
+      "files": ["packages/core/src/contracts/editor.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1550, "skipBlankLines": false, "skipComments": false }]
+      }
+    },
+    {
       "files": [
         "packages/core/src/store/__tests__/content-control-ops.test.ts",
         "packages/core/src/store/__tests__/drawing-package-edit.test.ts"
@@ -437,7 +443,6 @@
     },
     {
       "files": [
-        "packages/core/src/contracts/editor.ts",
         "packages/core/src/layout/paragraph-flow.ts",
         "packages/pro/src/__tests__/review-facade.test.ts"
       ],

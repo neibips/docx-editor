@@ -77,7 +77,7 @@ import {
   tocOfTabControl,
   tocRefusesCaret,
 } from './surface-toc-caret.ts';
-import { tocBoundaryForLayout } from './surface-toc-boundary.ts';
+import { contentControlChrome } from './content-control-chrome.ts';
 import { createSurfaceInsertBlocks } from './surface-insert-blocks.ts';
 import { tocCommandRefusal } from './toc-command-refusal.ts';
 import { createTocCommands } from './surface-toc-commands.ts';
@@ -167,7 +167,6 @@ import {
   ORIGIN_IDS,
   paragraphTextOf,
   resolveTocRowHeadings,
-  validateTreeOp,
   type OoxmlElement,
   type StoryScope,
   type TreeDocOp,
@@ -359,7 +358,7 @@ import { createReviewViewState } from './surface-review-view.ts';
 import { selectionsEqual } from './dom-selection.ts';
 import { createSurfaceSelectionSync } from './surface-selection-sync.ts';
 import { createSurfaceStructure } from './surface-structure.ts';
-import { createSurfaceListRestart, LIST_ITEM_LOCKED_REFUSAL } from './surface-list-restart.ts';
+import { createSurfaceListRestart, listOpsRefusal } from './surface-list-restart.ts';
 import { sectionBreakBackspace, surfaceSectionBreakOps } from './section-break-edits.ts';
 import { caretMark } from './caret-mark.ts';
 import { createCompositionPageBreak } from './surface-composition-page-break.ts';
@@ -381,7 +380,6 @@ import {
   setEditingModeChrome,
   setStoryEditingChrome,
   storyScopeOf,
-  readStoryPart,
   partOfNodeId,
   storyScopeOfNodeId,
   noteScopeIdInLayout,
@@ -1360,6 +1358,9 @@ export function mountPaginatedSurface(
       options.onChange?.(currentState());
     },
   });
+  // The numbering index layout resolves markers against, with `w:numStyleLink` followed.
+  const linkedNumbering = () => withNumberingStyleLinks(numberingIndex(), styleCascade());
+  const listReads = listDefinitionReads(linkedNumbering, () => session.numberingRoot());
   const structure = createSurfaceStructure({
     session: gatedSession,
     storyScope,
@@ -1402,15 +1403,8 @@ export function mountPaginatedSurface(
     // level of the built-in List Bullet / List Number styles read as missing and a plain
     // `setListLevel` was refused where layout would have rendered the marker fine.
     numberingLevelExists: (numId, level) =>
-      resolveNumberingLevel(
-        withNumberingStyleLinks(numberingIndex(), styleCascade()),
-        numId,
-        level
-      ) !== null,
-    ...listDefinitionReads(
-      () => withNumberingStyleLinks(numberingIndex(), styleCascade()),
-      () => session.numberingRoot()
-    ),
+      resolveNumberingLevel(linkedNumbering(), numId, level) !== null,
+    ...listReads,
     styleCascade,
     defaultTabStopPt,
   });
@@ -1426,30 +1420,21 @@ export function mountPaginatedSurface(
         : null,
     markerOf: (paragraphId) => markerHolding(editingLayout(), paragraphId),
     headingLevel: (numId, level) => {
-      const styleId = listDefinitionReads(
-        () => withNumberingStyleLinks(numberingIndex(), styleCascade()),
-        () => session.numberingRoot()
-      ).listLevelStyleOf(numId, level);
+      const styleId = listReads.listLevelStyleOf(numId, level);
       return styleId !== null && isOutlineStyle(styleCascade(), styleId);
     },
     ensureRestartedListInstance: (numId, level, startAt) =>
       runWithTransactionActor(collaborationSession?.identity.actorId, () =>
         session.ensureRestartedListInstance(numId, level, startAt)
       ),
-    // The checks a commit makes, without writing: the mode rules, then each op's structural
-    // and content-lock validation against the open story.
-    opsRefusal: (ops) => {
-      const refusal = writeRefusal(true, ops, false);
-      if (refusal) return refusal;
-      const part = readStoryPart(session, storyScope()) ?? session.part();
-      const lockOptions = options.contentLockPolicy
-        ? { contentLockPolicy: options.contentLockPolicy }
-        : {};
-      for (const op of ops) {
-        if (validateTreeOp(part, op, lockOptions)) return LIST_ITEM_LOCKED_REFUSAL;
-      }
-      return null;
-    },
+    opsRefusal: (ops) =>
+      listOpsRefusal(
+        session,
+        storyScope(),
+        ops,
+        writeRefusal(true, ops, false),
+        options.contentLockPolicy
+      ),
     commitOps: (ops) => {
       let committed = false;
       commit(() => {
@@ -2224,63 +2209,16 @@ export function mountPaginatedSurface(
   }
 
   function contentControlChromeOptions(): PaintOptions['contentControlChrome'] {
-    const active = contentControlAtCaret();
-    const emptyTocBeginIds = emptyTocPlaceholderParagraphIds(session.part());
-    const tocs = detectBodyTocs(session.part());
-    const tocBoundaries = tocs
-      .map((toc) => {
-        const entry = tocBoundaryForLayout(toc, currentLayout, session.part(), measurer);
-        return entry ? { ...entry, empty: emptyTocBeginIds.has(toc.beginParagraphId) } : null;
-      })
-      .filter((entry) => entry !== null);
-    const tocControlIds = new Set(tocBoundaries.map((entry) => entry.boundary.id));
-    // An empty TOC is identified by its own placeholder box, which is the ONE box the
-    // region gets: a second boundary rectangle and a label chip over an empty region read
-    // as a rendering fault rather than as chrome.
-    const suppressedIds = new Set(
-      tocBoundaries.filter((entry) => entry.empty).map((entry) => entry.boundary.id)
-    );
-    for (const toc of tocs) {
-      if (toc.contentControlId && tocControlIdOf(toc) !== toc.contentControlId)
-        suppressedIds.add(toc.contentControlId);
-    }
-    // TOC regions never project caret-active chrome through the paint: a caret move into a
-    // TOC would repaint its rows mid-gesture. `applyTocHoverChrome` sets that state instead.
-    const activeIds = active && !tocControlIds.has(active.id) ? new Set([active.id]) : undefined;
-    const hoverIds = hoveredTocControlId ? new Set([hoveredTocControlId]) : undefined;
-    const checkedIds = new Set(
-      contentControlsInLayout(currentLayout)
-        .filter((control) => control.controlType === 'checkbox' && checkboxChecked(control.id))
-        .map((control) => control.id)
-    );
-    const additionalBoundaries = tocBoundaries
-      .filter((entry) => entry.additional && !entry.empty)
-      .map((entry) => entry.boundary);
-    // Read-only is a REASON to emit chrome, not a detail of it: with no chrome object the
-    // painter still paints every widget, and an unchecked checkbox on a viewing-mode
-    // document produced no other chrome to carry the flag.
-    const readOnly = contentControlRefusal() !== null;
-    if (
-      !showAllContentControls &&
-      !activeIds &&
-      !hoverIds &&
-      !readOnly &&
-      checkedIds.size === 0 &&
-      additionalBoundaries.length === 0 &&
-      tocControlIds.size === 0
-    ) {
-      return undefined;
-    }
-    return {
-      ...(readOnly ? { readOnly: true } : {}),
-      ...(showAllContentControls ? { showAll: true } : {}),
-      ...(activeIds ? { activeIds } : {}),
-      ...(hoverIds ? { hoverIds } : {}),
-      ...(checkedIds.size > 0 ? { checkedIds } : {}),
-      ...(additionalBoundaries.length > 0 ? { additionalBoundaries } : {}),
-      ...(tocControlIds.size > 0 ? { tocControlIds } : {}),
-      ...(suppressedIds.size > 0 ? { suppressedIds } : {}),
-    };
+    return contentControlChrome({
+      part: session.part(),
+      layout: currentLayout,
+      measurer,
+      active: contentControlAtCaret(),
+      hoveredTocControlId,
+      showAll: showAllContentControls,
+      readOnly: contentControlRefusal() !== null,
+      checkboxChecked,
+    });
   }
 
   /** Innermost layout boundary under the caret, or null outside every control. */

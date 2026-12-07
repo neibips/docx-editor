@@ -27,7 +27,7 @@ import type {
 
 import type { ParagraphTabStop } from '../../contracts/types.ts';
 import type { ContentControlLock } from '../package/content-control-nodes.ts';
-import type { OoxmlDrawingNode, OoxmlNode, OoxmlPart } from '../package/ooxml-tree.ts';
+import type { OoxmlDrawingNode, OoxmlNode } from '../package/ooxml-tree.ts';
 import type { InsertEmbeddedObjectOp } from './tree-op-embedded-object.ts';
 import type {
   DrawingLocksInput,
@@ -40,7 +40,6 @@ import type {
   InsertableContentControlKind,
 } from './tree-op-content-controls.ts';
 import type { TableBorderStyle } from '../table-border-style.ts';
-import type { TreeOpRejection } from './tree-op-rejection.ts';
 import type { SetMathEquationOp } from './tree-op-math-equation.ts';
 import type { SetParagraphBordersOp } from './tree-op-paragraph-borders.ts';
 import type { ShapeFillInput, ShapeOutlineInput } from './tree-op-shape-format-types.ts';
@@ -1260,51 +1259,4 @@ export type TreeDocOpKind = TreeDocOp['op'];
 
 export { TREE_DOC_OP_KINDS } from './tree-op-kinds.ts';
 export type { TreeOpRejection } from './tree-op-rejection.ts';
-
-/**
- * How far a committed op can reach, so layout can scope its work (task 5.2).
- *
- * `text-local` touches one paragraph's characters; `paragraph-local` changes one
- * paragraph's own properties; `flow-structural` changes the block sequence and can
- * repaginate everything after it; `global` invalidates every page that shares the
- * edited story (header/footer parts attached to many sections/pages).
- */
-/**
- * How far an op's effects reach — what layout must re-do after it.
- *
- * The knob incremental layout turns: a `text-local` edit re-breaks one paragraph, while a
- * `global` one invalidates the document.
- */
-export type ImpactClass = 'text-local' | 'paragraph-local' | 'flow-structural' | 'global';
-
-/**
- * What one applied op changed: the ids dirtied, created and deleted.
- *
- * These ids are what let layout and paint re-do only what moved instead of the whole document.
- */
-export interface TreeOpEffect {
-  readonly dirty: readonly string[];
-  readonly created: readonly string[];
-  readonly deleted: readonly string[];
-  readonly split?: { readonly from: string; readonly tail: string };
-  /** One entry per boundary of a many-way split, in document order. */
-  readonly splits?: readonly { readonly from: string; readonly tail: string }[];
-  readonly join?: { readonly kept: string; readonly removed: string };
-  readonly dependencyKeys: readonly string[];
-  readonly impact: ImpactClass;
-  /**
-   * Post-edit caret paragraph, at `offset` (default 0). Structural ops set it, and
-   * `insertFragment` sets it to the end of the inserted content.
-   */
-  readonly caret?: { readonly paragraphId: string; readonly offset?: number };
-}
-
-/** Post-edit caret target published by a committed store transaction. */
-export interface TreeOpCaret {
-  readonly paragraphId: string;
-}
-
-/** Whether an op applied, with the effect it produced or the reason it was refused. */
-export type TreeOpResult =
-  | { readonly ok: true; readonly part: OoxmlPart; readonly effect: TreeOpEffect }
-  | { readonly ok: false; readonly reason: TreeOpRejection; readonly detail?: string };
+export type { ImpactClass, TreeOpCaret, TreeOpEffect, TreeOpResult } from './tree-op-effect.ts';

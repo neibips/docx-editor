@@ -15,6 +15,7 @@ import { diffKeys, diffKeysBySeparators, type DiffOp } from './sequence-diff.ts'
 import {
   coalesceGaps,
   dropSparseMatches,
+  keepMarkedEmptyLines,
   replaceWholeParagraphs,
   slideLeft,
 } from './hunk-rules.ts';
@@ -329,19 +330,23 @@ function emitTokens(
     pairBlocks(
       replaceWholeParagraphs(
         dropSparseMatches(
-          coalesceGaps(
-            slideLeft(
-              // Paragraph marks and blocks separate: past the edit limit, each paragraph pair is
-              // diffed on its own when both sides keep the same marks and blocks.
-              diffKeysBySeparators(
-                a.map((token) => token.key),
-                b.map((token) => token.key),
-                (index) => a[index]!.kind !== 'text',
-                (index) => b[index]!.kind !== 'text'
+          keepMarkedEmptyLines(
+            coalesceGaps(
+              slideLeft(
+                // Paragraph marks and blocks separate: past the edit limit, each paragraph pair is
+                // diffed on its own when both sides keep the same marks and blocks.
+                diffKeysBySeparators(
+                  a.map((token) => token.key),
+                  b.map((token) => token.key),
+                  (index) => a[index]!.kind !== 'text',
+                  (index) => b[index]!.kind !== 'text'
+                ),
+                a
               ),
               a
             ),
-            a
+            a,
+            b
           ),
           a,
           b,

@@ -47,4 +47,4 @@ export {
   type NumberingValueMode,
 } from './numbering-value-dialog-model.ts';
 /** What the "Set numbering value" dialog reads about the list item at the caret. */
-export type { ListNumberingValue } from '../contracts/editor.ts';
+export type { ListMarkerFormat, ListNumberingValue } from '../contracts/editor.ts';

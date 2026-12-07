@@ -9,6 +9,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 import { afterEach, describe, expect, test } from 'bun:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createDocxEditor, type DocxEditorInstance } from '../docx-editor.ts';
+import { numberingValuePreview } from '../numbering-value-dialog-model.ts';
 import {
   LIST_CONTINUE_FIRST_ITEM_REFUSAL,
   LIST_CONTINUE_REFUSAL,
@@ -307,6 +308,32 @@ describe('a list that replaces a level with its own start', () => {
     caretIn(editor, 3);
     expect(editor.exec({ type: 'continueListNumbering', startAt: 9 }).ok).toBe(true);
     expect(markers(editor)).toEqual(['I)', 'II)', null, 'IX)', 'X)']);
+  });
+
+  test('a replacing level without its own start takes the value too', () => {
+    const editor = mount(
+      docx(
+        item('a', '6') + item('b', '6') + item('gap') + item('c', '1') + item('d', '1'),
+        replaced.replace('<w:start w:val="1"/>', '')
+      )
+    );
+    expect(markers(editor)).toEqual(['I)', 'II)', null, '1.', '2.']);
+    caretIn(editor, 3);
+    expect(editor.exec({ type: 'continueListNumbering', startAt: 9 }).ok).toBe(true);
+    expect(markers(editor)).toEqual(['I)', 'II)', null, 'IX)', 'X)']);
+  });
+
+  test('a continue previews the earlier list format', () => {
+    const editor = mount(lists());
+    caretIn(editor, 3);
+    const read = editor.query({ type: 'listNumberingValue' })!;
+    expect(read.continueFormat).toEqual({
+      numFmt: 'upperRoman',
+      markerPrefix: '',
+      markerSuffix: ')',
+    });
+    expect(numberingValuePreview(read, '9', 'continue')).toBe('IX)');
+    expect(numberingValuePreview(read, '9', 'restart')).toBe('9.');
   });
 
   test('a restart at a value draws the value', () => {

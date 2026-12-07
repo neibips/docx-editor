@@ -2314,12 +2314,17 @@ export type InteractionOutcome<T> = {
 export type InteractionOutcomeCode = 'pendingLayout' | 'pendingSelection' | 'readOnly' | 'invalidTarget' | 'unsupported';
 
 // @public
-export interface ListNumberingValue {
-    readonly continueRefusal: string | null;
-    readonly continueValue: number | null;
+export interface ListMarkerFormat {
     readonly markerPrefix: string;
     readonly markerSuffix: string;
     readonly numFmt: string;
+}
+
+// @public
+export interface ListNumberingValue extends ListMarkerFormat {
+    readonly continueFormat: ListMarkerFormat | null;
+    readonly continueRefusal: string | null;
+    readonly continueValue: number | null;
     readonly paragraphId: string;
     readonly refusal: string | null;
     readonly value: number;

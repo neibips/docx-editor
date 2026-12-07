@@ -104,7 +104,7 @@ function OpenNumberingValueDialog({
   const continueReason = numbering?.continueRefusal
     ? localizeDisabledReason(numbering.continueRefusal, t)
     : null;
-  const preview = numbering ? numberingValuePreview(numbering, value) : null;
+  const preview = numbering ? numberingValuePreview(numbering, value, mode) : null;
 
   const handleApply = useCallback(() => {
     if (!outcome.enabled || !editor) return;

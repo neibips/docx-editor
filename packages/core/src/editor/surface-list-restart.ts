@@ -13,7 +13,11 @@ import type { TreeDocOp } from '@docx-editor.dev/core/store';
 import type { ListMarkerRecord } from '@docx-editor.dev/core/layout';
 import { formatNumFmt } from '@docx-editor.dev/core/layout';
 import { MAX_LIST_START } from '../store/package/numbering-restart.ts';
-import type { EditorCommand, ListNumberingValue } from '@docx-editor.dev/core/contracts/editor';
+import type {
+  EditorCommand,
+  ListMarkerFormat,
+  ListNumberingValue,
+} from '@docx-editor.dev/core/contracts/editor';
 
 /** The start value of a restarted list when the caller gives none. */
 const DEFAULT_RESTART_AT = 1;
@@ -181,7 +185,11 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
    * earlier item of that definition decides: one at the item's level counts on from its
    * number, and one at a higher level restarts the item's level at its start value.
    */
-  function continuedValue(order: readonly string[], item: CaretItem, numId: string) {
+  function continuedValue(
+    order: readonly string[],
+    item: CaretItem,
+    numId: string
+  ): { readonly next: number; readonly model: ListMarkerRecord | null } | null {
     const level = item.marker.level;
     const own = deps.levelCount(numId, level);
     if (!own) return null;
@@ -190,10 +198,12 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
       if (!marker || deps.levelCount(marker.numId, marker.level)?.definition !== own.definition) {
         continue;
       }
-      if (marker.level < level) return own.start;
-      if (marker.level === level && marker.ordinal !== undefined) return marker.ordinal + 1;
+      if (marker.level < level) return { next: own.start, model: null };
+      if (marker.level === level && marker.ordinal !== undefined) {
+        return { next: marker.ordinal + 1, model: marker };
+      }
     }
-    return own.start;
+    return { next: own.start, model: null };
   }
 
   /** Whether the restart changes nothing: the first item of its list, already at `startAt`. */
@@ -206,6 +216,8 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
     readonly target: ListMarkerRecord;
     /** The number a plain continue gives the item. */
     readonly next: number;
+    /** The earlier item at the same level of the joined list, whose marker the item copies. */
+    readonly model: ListMarkerRecord | null;
   }
 
   function continueTarget(order: readonly string[], startAt?: number): ContinuePlan | string {
@@ -222,10 +234,11 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
     }
     const target = earlierList(order, item);
     if (!target) return LIST_CONTINUE_REFUSAL;
-    const next = continuedValue(order, item, target.numId);
-    if (next === null) return LIST_CONTINUE_REFUSAL;
+    const continued = continuedValue(order, item, target.numId);
+    if (continued === null) return LIST_CONTINUE_REFUSAL;
+    const { next, model } = continued;
     if (startAt !== undefined && startAt < next) return LIST_CONTINUE_VALUE_REFUSAL;
-    return deps.opsRefusal(moveOps(order, item, target.numId)) ?? { item, target, next };
+    return deps.opsRefusal(moveOps(order, item, target.numId)) ?? { item, target, next, model };
   }
 
   return {
@@ -291,19 +304,30 @@ export function createSurfaceListRestart(deps: ListRestartDeps): ListRestartMeth
       const item = caretItem(order);
       if (!item || item.marker.ordinal === undefined) return null;
       const found = continueTarget(order);
-      // The marker around its own number, so a preview draws "3.7." for "3.6." at 7.
-      const own = formatNumFmt(item.marker.numFmt, item.marker.ordinal);
-      const at = own === '' ? -1 : item.marker.text.lastIndexOf(own);
+      const model = typeof found === 'string' ? null : found.model;
       return {
         paragraphId: item.paragraphId,
         value: item.marker.ordinal,
-        numFmt: item.marker.numFmt,
-        markerPrefix: at === -1 ? '' : item.marker.text.slice(0, at),
-        markerSuffix: at === -1 ? '' : item.marker.text.slice(at + own.length),
+        ...markerFormat(item.marker, item.marker.ordinal),
+        continueFormat:
+          model?.ordinal === undefined || model === null
+            ? null
+            : markerFormat(model, model.ordinal),
         continueValue: typeof found === 'string' ? null : found.next,
         continueRefusal: typeof found === 'string' ? found : null,
         refusal: changeRefusal(order, item),
       };
     },
+  };
+}
+
+/** A marker's format around its own number, so a preview draws "3.7." for "3.6." at 7. */
+function markerFormat(marker: ListMarkerRecord, ordinal: number): ListMarkerFormat {
+  const own = formatNumFmt(marker.numFmt, ordinal);
+  const at = own === '' ? -1 : marker.text.lastIndexOf(own);
+  return {
+    numFmt: marker.numFmt,
+    markerPrefix: at === -1 ? '' : marker.text.slice(0, at),
+    markerSuffix: at === -1 ? '' : marker.text.slice(at + own.length),
   };
 }

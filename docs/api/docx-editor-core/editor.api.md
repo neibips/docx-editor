@@ -3649,12 +3649,17 @@ export function listenForPopupFocusLeave(options: PopupFocusLeaveOptions): () =>
 export function listenPaneRequests(editor: Editor, listener: (request: PaneRequest) => void, options?: PaneRequestListenerOptions): () => void;
 
 // @public
-export interface ListNumberingValue {
-    readonly continueRefusal: string | null;
-    readonly continueValue: number | null;
+export interface ListMarkerFormat {
     readonly markerPrefix: string;
     readonly markerSuffix: string;
     readonly numFmt: string;
+}
+
+// @public
+export interface ListNumberingValue extends ListMarkerFormat {
+    readonly continueFormat: ListMarkerFormat | null;
+    readonly continueRefusal: string | null;
+    readonly continueValue: number | null;
     readonly paragraphId: string;
     readonly refusal: string | null;
     readonly value: number;
@@ -3815,7 +3820,7 @@ export interface NumberingValueOutcome {
 export function numberingValueOutcome(read: ListNumberingValue | null, draft: NumberingValueDraft, can: (command: NumberingValueEditorCommand) => CanResult): NumberingValueOutcome;
 
 // @public
-export function numberingValuePreview(read: ListNumberingValue, value: string): string | null;
+export function numberingValuePreview(read: ListNumberingValue, value: string, mode?: NumberingValueMode): string | null;
 
 // @public
 export function numberingValueRefusal(read: ListNumberingValue | null): string | null;

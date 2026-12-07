@@ -4107,12 +4107,17 @@ export function isChromePrintShortcut(event: KeyboardEvent): boolean;
 export function isFontResolver(value: unknown): value is MarkedFontResolver;
 
 // @public
-export interface ListNumberingValue {
-    readonly continueRefusal: string | null;
-    readonly continueValue: number | null;
+export interface ListMarkerFormat {
     readonly markerPrefix: string;
     readonly markerSuffix: string;
     readonly numFmt: string;
+}
+
+// @public
+export interface ListNumberingValue extends ListMarkerFormat {
+    readonly continueFormat: ListMarkerFormat | null;
+    readonly continueRefusal: string | null;
+    readonly continueValue: number | null;
     readonly paragraphId: string;
     readonly refusal: string | null;
     readonly value: number;

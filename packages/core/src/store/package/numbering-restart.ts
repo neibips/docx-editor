@@ -20,10 +20,19 @@ import {
 /** The largest start value a restarted list takes, as the layout index bounds `w:start`. */
 export const MAX_LIST_START = 9999;
 
-/** A level's `w:start`, or null when it states none (§17.9.25). */
-/** `level` with its `w:start` value set to `start`; unchanged when it has none or `start` is undefined. */
+/**
+ * `level` stating `start` as its `w:start` (§17.9.25), or `level` itself when `start` is
+ * undefined. A level without one gets one as its first child, the first place in CT_Lvl.
+ */
 function withLevelStart(level: OoxmlElement, start: number | undefined): OoxmlElement {
-  if (start === undefined || childrenNamed(level, 'start').length === 0) return level;
+  if (start === undefined) return level;
+  if (childrenNamed(level, 'start').length === 0) {
+    const authored = authoredElements(`<w:lvl w:ilvl="0"><w:start w:val="${start}"/></w:lvl>`, [
+      { localName: 'lvl' },
+    ]);
+    const stated = authored?.[0]?.children[0];
+    return stated ? ({ ...level, children: [stated, ...level.children] } as OoxmlElement) : level;
+  }
   return {
     ...level,
     children: level.children.map((child) =>
@@ -39,6 +48,7 @@ function withLevelStart(level: OoxmlElement, start: number | undefined): OoxmlEl
   } as OoxmlElement;
 }
 
+/** A level's `w:start`, or null when it states none (§17.9.25). */
 function levelStart(level: OoxmlElement): number | null {
   const start = childrenNamed(level, 'start')[0];
   const raw = (start && attribute(start, 'val')) ?? '';
@@ -148,7 +158,10 @@ export function ensureRestartedListInstance(
       if (!format) return child;
       // A replacement level's own `w:start` outranks the `w:startOverride` beside it, so the
       // copy states the same start: otherwise the copied value would hide `startAt`.
-      const stated = child.children.length > 0 ? starts.get(ilvl) : undefined;
+      const stated =
+        childrenNamed(child as OoxmlElement, 'startOverride').length > 0
+          ? starts.get(ilvl)
+          : undefined;
       return { ...child, children: [...child.children, withLevelStart(format, stated)] };
     }),
   } as OoxmlNode;

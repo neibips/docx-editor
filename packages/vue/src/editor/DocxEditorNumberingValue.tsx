@@ -132,7 +132,7 @@ const OpenNumberingValueDialog = defineComponent({
         : null
     );
     const preview = computed(() =>
-      numbering.value ? numberingValuePreview(numbering.value, value.value) : null
+      numbering.value ? numberingValuePreview(numbering.value, value.value, mode.value) : null
     );
 
     const handleApply = () => {

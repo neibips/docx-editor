@@ -115,14 +115,20 @@ function judged(
 }
 
 /**
- * The item's marker at the typed value, in the format of its level, such as `V.` for 5 in
- * upper Roman numerals (ST_NumberFormat, §17.18.59), or null while the value is not a number.
+ * The item's marker at the typed value, such as `V.` for 5 in upper Roman numerals
+ * (ST_NumberFormat, §17.18.59), or null while the value is not a number. A restart keeps the
+ * format of the item's level; a continue takes the earlier list's format when it is known.
  * @public
  */
-export function numberingValuePreview(read: ListNumberingValue, value: string): string | null {
+export function numberingValuePreview(
+  read: ListNumberingValue,
+  value: string,
+  mode: NumberingValueMode = 'restart'
+): string | null {
   const typed = value.trim();
   if (!/^\d{1,4}$/.test(typed)) return null;
-  return read.markerPrefix + formatNumFmt(read.numFmt, Number(typed)) + read.markerSuffix;
+  const format = (mode === 'continue' ? read.continueFormat : null) ?? read;
+  return format.markerPrefix + formatNumFmt(format.numFmt, Number(typed)) + format.markerSuffix;
 }
 
 /**

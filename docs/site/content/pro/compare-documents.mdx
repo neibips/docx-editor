@@ -117,7 +117,7 @@ To always compare on the main thread, pass `compareWorker: false`. To replace th
 - Tracked changes already in either document count as accepted. The dialog shows a notice when the open document has them.
 - Accept all gives the revised text. Reject all gives the original text, but not its style definitions, content control properties, or comments. Use undo to restore the complete original.
 - Comparison is unavailable while a collaboration session is attached.
-- A comment anchored in a removed row or table stays anchored and balanced: accept and reject both keep its start, end, and reference. When a header, footer, or note ends in that table, the compare refuses with `reason: 'untrackedContent'`.
+- A comment anchored in a removed row or table stays anchored and balanced: accept and reject both keep its start, end, and reference. When a header, footer, or note ends in that table, and no row after the comment's row stays in both documents, the compare refuses with `reason: 'untrackedContent'`.
 - When the sections of the two documents do not pair, a section break that only one document has keeps that document's headers and footers. A section break in both documents keeps the original's headers and footers. They must be the same in both documents, with their formatting, images, and fields. Otherwise, the compare refuses with `reason: 'headerFooter'`.
 
 ## See also

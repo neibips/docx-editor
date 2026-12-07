@@ -64,6 +64,12 @@ export interface AnchorSnapshot {
     readonly story: string;
 }
 
+// @internal
+export const APPLICATION_PARAGRAPH_PROPERTIES: readonly OoxmlProperty[];
+
+// @internal
+export const APPLICATION_RUN_PROPERTIES: readonly OoxmlProperty[];
+
 // @public
 export function applyEdits(part: OoxmlPart, edits: readonly ((current: OoxmlPart) => OoxmlEditResult)[], options?: EditOptions): OoxmlEditResult;
 
@@ -1924,6 +1930,12 @@ export type FontStyleKey = 'regular' | 'bold' | 'italic' | 'boldItalic';
 // @public
 export type FootnotePosition = 'pageBottom' | 'beneathText' | 'sectEnd' | 'docEnd';
 
+// @internal
+export const FORMAT_DEFAULT_EAST_ASIAN_FAMILY = "SimSun";
+
+// @internal
+export const FORMAT_DEFAULT_LATIN_FAMILY = "Times New Roman";
+
 // @public
 export function formatNoteScopeId(noteKind: NoteKind, noteId: number): string;
 
@@ -3421,6 +3433,17 @@ export interface OffsetSpan {
     // (undocumented)
     readonly start: number;
 }
+
+// @internal
+export interface OmittedDocDefaults {
+    // (undocumented)
+    readonly paragraph: boolean;
+    // (undocumented)
+    readonly run: boolean;
+}
+
+// @internal
+export function omittedDocDefaults(stylesRoot: OoxmlElement | null): OmittedDocDefaults;
 
 // @public (undocumented)
 export interface OmmlEquationProjection {

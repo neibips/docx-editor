@@ -58,7 +58,7 @@ export function slideLeft(ops: readonly DiffOp[], a: readonly Token[]): DiffOp[]
 }
 
 /** Below this share of equal words, a hunk of several paragraphs is unrelated text. */
-export const MIN_SHARED_WORDS = 0.3;
+export const MIN_SHARED_WORDS = 0.15;
 /** In unrelated text, equal runs of at least this many words still match. */
 export const MIN_KEPT_RUN = 3;
 

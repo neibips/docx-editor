@@ -226,6 +226,10 @@ describe('continueListNumbering with startAt', () => {
     const low = editor.exec({ type: 'continueListNumbering', startAt: 2 });
     expect(low.ok).toBe(false);
     expect(low.ok ? null : low.reason).toBe(LIST_CONTINUE_VALUE_REFUSAL);
+    // A value refusal is about the argument, so its code is `invalidArgs`.
+    expect(low.ok ? null : low.code).toBe('invalidArgs');
+    const high = editor.can({ type: 'continueListNumbering', startAt: 10000 });
+    expect(high.ok ? null : high.code).toBe('invalidArgs');
     expect(editor.can({ type: 'continueListNumbering', startAt: 10000 }).ok).toBe(false);
     expect(editor.can({ type: 'continueListNumbering', startAt: 2.5 }).ok).toBe(false);
     expect(markers(editor)).toEqual(['I.', 'II.', null, '1.', '2.']);
@@ -310,7 +314,7 @@ describe('a list that replaces a level with its own start', () => {
     expect(markers(editor)).toEqual(['I)', 'II)', null, 'IX)', 'X)']);
   });
 
-  test('a replacing level without its own start takes the value too', () => {
+  test('a replacing level without its own start takes the value too', async () => {
     const editor = mount(
       docx(
         item('a', '6') + item('b', '6') + item('gap') + item('c', '1') + item('d', '1'),
@@ -321,6 +325,13 @@ describe('a list that replaces a level with its own start', () => {
     caretIn(editor, 3);
     expect(editor.exec({ type: 'continueListNumbering', startAt: 9 }).ok).toBe(true);
     expect(markers(editor)).toEqual(['I)', 'II)', null, 'IX)', 'X)']);
+    // `w:start` comes first in CT_Lvl, and the saved copy keeps that order.
+    const reopenedEditor = await reopened(editor);
+    expect(markers(reopenedEditor)).toEqual(['I)', 'II)', null, 'IX)', 'X)']);
+    const xml = strFromU8(unzipSync(new Uint8Array(await editor.save()))['word/numbering.xml']!);
+    expect(xml).toContain(
+      '<w:startOverride w:val="9"/><w:lvl w:ilvl="0"><w:start w:val="9"/><w:numFmt w:val="upperRoman"/>'
+    );
   });
 
   test('a continue previews the earlier list format', () => {
@@ -334,6 +345,8 @@ describe('a list that replaces a level with its own start', () => {
     });
     expect(numberingValuePreview(read, '9', 'continue')).toBe('IX)');
     expect(numberingValuePreview(read, '9', 'restart')).toBe('9.');
+    // Without an earlier item at the same level, a continue has no preview to draw.
+    expect(numberingValuePreview({ ...read, continueFormat: null }, '9', 'continue')).toBeNull();
   });
 
   test('a restart at a value draws the value', () => {

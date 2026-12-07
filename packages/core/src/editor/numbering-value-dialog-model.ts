@@ -117,7 +117,8 @@ function judged(
 /**
  * The item's marker at the typed value, such as `V.` for 5 in upper Roman numerals
  * (ST_NumberFormat, §17.18.59), or null while the value is not a number. A restart keeps the
- * format of the item's level; a continue takes the earlier list's format when it is known.
+ * format of the item's level; a continue takes the earlier list's format, and has no preview
+ * when that format is not known (`continueFormat` is null).
  * @public
  */
 export function numberingValuePreview(
@@ -127,7 +128,10 @@ export function numberingValuePreview(
 ): string | null {
   const typed = value.trim();
   if (!/^\d{1,4}$/.test(typed)) return null;
-  const format = (mode === 'continue' ? read.continueFormat : null) ?? read;
+  // A continue whose earlier list has no item at this level draws a format the dialog cannot
+  // read off a marker, so it shows no preview rather than a wrong one.
+  const format = mode === 'continue' ? read.continueFormat : read;
+  if (!format) return null;
   return format.markerPrefix + formatNumFmt(format.numFmt, Number(typed)) + format.markerSuffix;
 }
 

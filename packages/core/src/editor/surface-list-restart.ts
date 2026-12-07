@@ -38,13 +38,20 @@ export const LIST_CONTINUE_FIRST_ITEM_REFUSAL =
 export const LIST_CONTINUE_VALUE_REFUSAL =
   'a continued list cannot number the item below the next number of the earlier list';
 
+/** The refusals about the value a caller passed, which `can` reports as `invalidArgs`. */
+export const LIST_VALUE_REFUSALS: ReadonlySet<string> = new Set([
+  LIST_RESTART_VALUE_REFUSAL,
+  LIST_CONTINUE_VALUE_REFUSAL,
+]);
+
 /** Whether the editor supports a list command's arguments: the support table's answer. */
 export function listCommandSupport(
   command: Extract<
     EditorCommand,
     { type: 'toggleList' | 'restartListNumbering' | 'continueListNumbering' }
   >
-): { supported: true; mutating: true } | { supported: false; reason: string } {
+):
+  { supported: true; mutating: true } | { supported: false; reason: string; code?: 'invalidArgs' } {
   if (command.type === 'toggleList') {
     return command.kind === 'bullet' || command.kind === 'ordered'
       ? { supported: true, mutating: true }
@@ -54,7 +61,7 @@ export function listCommandSupport(
     command.startAt ?? (command.type === 'restartListNumbering' ? DEFAULT_RESTART_AT : 0);
   return validStart(startAt)
     ? { supported: true, mutating: true }
-    : { supported: false, reason: LIST_RESTART_VALUE_REFUSAL };
+    : { supported: false, reason: LIST_RESTART_VALUE_REFUSAL, code: 'invalidArgs' };
 }
 
 function validStart(startAt: number): boolean {
